@@ -204,6 +204,18 @@ func headerDictFromList(_ strList: [String]?) -> [String: String] {
     return headerDict
 }
 
+/// The names of the configured headers that must only be sent over https
+func httpsOnlyHeaderNames(
+    _ customHeaders: [String]?,
+    enabled: Bool = boolPref("AdditionalHttpHeadersHttpsOnly") ?? false
+) -> [String] {
+    guard enabled, let customHeaders else { return [] }
+    return customHeaders.compactMap { item in
+        let parts = item.split(separator: ":", maxSplits: 1)
+        return parts.count == 2 ? String(parts[0]) : nil
+    }
+}
+
 /// Singleton to avoid loading the middleware dylib for each request
 class MiddlewarePluginLoader {
     static let shared = MiddlewarePluginLoader()
@@ -287,6 +299,7 @@ func getURL(
         url: request.url,
         destinationPath: tempDownloadPath,
         additionalHeaders: request.headers,
+        httpsOnlyHeaders: httpsOnlyHeaderNames(customHeaders),
         followRedirects: followRedirects,
         ignoreSystemProxy: ignoreSystemProxy,
         canResume: resume,

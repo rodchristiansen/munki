@@ -83,6 +83,7 @@ let DEFAULT_PREFS: [String: Any] = [
 /// we need a list of keynames we will display for --show-config
 let CONFIG_KEY_NAMES = [
     "AdditionalHttpHeaders",
+    "AdditionalHttpHeadersHttpsOnly",
     "AggressiveUpdateNotificationDays",
     "AppleSoftwareUpdatesIncludeMajorOSUpdates",
     "AppleSoftwareUpdatesOnly",
