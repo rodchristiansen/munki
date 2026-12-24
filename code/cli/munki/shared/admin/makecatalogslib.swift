@@ -51,6 +51,27 @@ struct MakeCatalogOptions {
     }
 }
 
+/// What a client uses to choose between items: name, version and the conditions
+/// an item must meet. Two items with the same signature in one catalog cannot be
+/// told apart, and the client takes whichever comes first.
+func clientItemSignature(_ pkginfo: PlistDict) -> String? {
+    guard let name = pkginfo["name"] as? String,
+          let version = pkginfo.stringValue(forKey: "version")
+    else {
+        return nil
+    }
+    let architectures = (pkginfo["supported_architectures"] as? [String] ?? []).sorted()
+    return [
+        (name as NSString).precomposedStringWithCanonicalMapping,
+        trimVersionString(version),
+        pkginfo.stringValue(forKey: "minimum_os_version") ?? "",
+        pkginfo.stringValue(forKey: "maximum_os_version") ?? "",
+        pkginfo.stringValue(forKey: "minimum_munki_version") ?? "",
+        pkginfo["installable_condition"] as? String ?? "",
+        architectures.joined(separator: ","),
+    ].joined(separator: "\u{0}")
+}
+
 /// Struct that handles building catalogs
 struct CatalogsMaker {
     var repo: Repo
@@ -202,6 +223,8 @@ struct CatalogsMaker {
     /// Processes pkginfo files and updates catalogs and errors instance variables
     mutating func processPkgsinfo() async {
         catalogs["all"] = [PlistDict]()
+        // pkginfo files by catalog and then by what a client can tell apart
+        var signatures = [String: [String: [String]]]()
         // Walk through the pkginfo files
         for pkginfoName in pkgsinfoList {
             // Try to read the pkginfo file
@@ -252,6 +275,11 @@ struct CatalogsMaker {
                             catalogs[catalog] = [PlistDict]()
                         }
                         catalogs[catalog]?.append(pkginfo)
+                        if let signature = clientItemSignature(pkginfo),
+                           !(signatures[catalog]?[signature]?.contains(pkginfoIdentifier) ?? false)
+                        {
+                            signatures[catalog, default: [:]][signature, default: []].append(pkginfoIdentifier)
+                        }
                         if options.verbose {
                             print("Adding \(pkginfoIdentifier) to \(catalog)...")
                         }
@@ -260,6 +288,19 @@ struct CatalogsMaker {
             } else {
                 warnings.append("WARNING: \(pkginfoIdentifier) has no catalogs array!")
             }
+        }
+        // look for items a client cannot tell apart; one warning for each set
+        // of files, naming every catalog they collide in
+        var indistinguishable = [[String]: [String]]()
+        for (catalog, items) in signatures {
+            for identifiers in items.values where identifiers.count > 1 {
+                indistinguishable[identifiers.sorted(), default: []].append(catalog)
+            }
+        }
+        for (identifiers, catalogNames) in indistinguishable.sorted(by: { $0.key[0] < $1.key[0] }) {
+            warnings.append(
+                "WARNING: \(identifiers.joined(separator: " and ")) have the same name, version and " +
+                    "conditions in catalogs \(catalogNames.sorted()). A client will use only one of them.")
         }
         // look for catalog names that differ only in case
         var duplicateCatalogs = [String]()
