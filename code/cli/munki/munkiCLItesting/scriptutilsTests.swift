@@ -16,6 +16,7 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 
+import Foundation
 import Testing
 
 private let SCRIPT_TEXT = """
@@ -135,5 +136,62 @@ struct runEmbeddedScriptAndReturnResultsTests {
         )
         #expect(results.exitcode == 0)
         #expect(results.output == "1.0")
+    }
+}
+
+struct installerTimeoutTests {
+    @Test func noLimitByDefault() {
+        #expect(installerTimeout(for: [:], defaultTimeout: nil) == 0)
+        #expect(installerTimeout(for: [:], defaultTimeout: -5) == 0)
+    }
+
+    @Test func itemOverridesPreference() {
+        #expect(installerTimeout(for: [:], defaultTimeout: 600) == 600)
+        #expect(installerTimeout(for: ["installer_timeout": 30], defaultTimeout: 600) == 30)
+        #expect(installerTimeout(for: ["installer_timeout": 0], defaultTimeout: 600) == 0)
+    }
+}
+
+struct runLimitTests {
+    private func script(_ text: String) throws -> String {
+        let path = try #require(tempFile(), "Can't get a temp file path")
+        try #require(createExecutableFile(atPath: path, withStringContents: text))
+        return path
+    }
+
+    @Test func slowButHealthyScriptFinishesWithinTheLimit() async throws {
+        let proc = try AsyncProcessRunner(script("#!/bin/sh\nsleep 2\necho done\nexit 3\n"))
+        await proc.run(limit: 30)
+        #expect(proc.results.timedOut == false)
+        #expect(proc.results.exitcode == 3)
+        #expect(proc.results.output.contains("done"))
+    }
+
+    @Test func noLimitRunsToCompletion() async throws {
+        let proc = try AsyncProcessRunner(script("#!/bin/sh\nsleep 2\nexit 0\n"))
+        await proc.run(limit: 0)
+        #expect(proc.results.timedOut == false)
+        #expect(proc.results.exitcode == 0)
+    }
+
+    @Test func hungScriptAndItsChildrenAreStopped() async throws {
+        let marker = try #require(tempFile(), "Can't get a temp file path") + ".pid"
+        // both the script and its child ignore SIGTERM
+        let proc = try AsyncProcessRunner(script("""
+        #!/bin/sh
+        trap '' TERM
+        /bin/sleep 60 &
+        echo $! > "\(marker)"
+        wait
+        """))
+        let started = get_uptime()
+        await proc.run(limit: 2, grace: 1)
+        #expect(get_uptime() - started < 20)
+        #expect(proc.results.timedOut)
+        #expect(proc.results.exitcode == PROCESS_TIMED_OUT_EXIT_CODE)
+        let text = try String(contentsOfFile: marker, encoding: .utf8)
+        let child = try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        try await Task.sleep(nanoseconds: 500_000_000)
+        #expect(getpgid(child) == -1)
     }
 }

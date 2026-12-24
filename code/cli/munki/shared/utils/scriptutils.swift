@@ -93,8 +93,17 @@ func scriptFailureDetail(from results: CLIResults) -> String? {
     return last
 }
 
+/// Returns how long, in seconds, an installer or script run for this item may
+/// take; 0 means no limit. The pkginfo key installer_timeout overrides the
+/// InstallerTimeoutSeconds preference, and 0 there removes the limit.
+func installerTimeout(for pkginfo: PlistDict,
+                      defaultTimeout: Int? = intPref("InstallerTimeoutSeconds")) -> Int
+{
+    return max(pkginfo["installer_timeout"] as? Int ?? defaultTimeout ?? 0, 0)
+}
+
 /// Runs a script, Returns return code.
-func runScript(_ path: String, itemName: String, scriptName: String, suppressError: Bool = false) async -> Int {
+func runScript(_ path: String, itemName: String, scriptName: String, suppressError: Bool = false, timeout: Int = 0) async -> Int {
     lastScriptFailureDetail = nil
     if suppressError {
         display.detail("Running \(scriptName) for \(itemName)")
@@ -107,8 +116,11 @@ func runScript(_ path: String, itemName: String, scriptName: String, suppressErr
     }
 
     let proc = ScriptRunner(path)
-    await proc.run()
+    await proc.run(limit: timeout)
     let result = proc.results
+    if result.timedOut {
+        display.error("\(scriptName) for \(itemName) was stopped: it ran longer than \(timeout) seconds")
+    }
 
     if result.exitcode != 0, !suppressError {
         lastScriptFailureDetail = scriptFailureDetail(from: result)
@@ -175,7 +187,7 @@ func runScriptAndReturnResults(_ path: String, itemName: String, scriptName: Str
 
 /// Runs a script embedded in the pkginfo.
 /// Returns the result code.
-func runEmbeddedScript(name: String, pkginfo: PlistDict, suppressError: Bool = false) async -> Int {
+func runEmbeddedScript(name: String, pkginfo: PlistDict, suppressError: Bool = false, timeout: Int = 0) async -> Int {
     // get the script text
     let itemName = pkginfo["name"] as? String ?? "<unknown>"
     guard let scriptText = pkginfo[name] as? String else {
@@ -190,7 +202,7 @@ func runEmbeddedScript(name: String, pkginfo: PlistDict, suppressError: Bool = f
     }
     let scriptPath = (tempdir as NSString).appendingPathComponent(name)
     if createExecutableFile(atPath: scriptPath, withStringContents: scriptText) {
-        return await runScript(scriptPath, itemName: itemName, scriptName: name, suppressError: suppressError)
+        return await runScript(scriptPath, itemName: itemName, scriptName: name, suppressError: suppressError, timeout: timeout)
     } else {
         display.error("Failed to create executable file for \(name)")
         return -1
