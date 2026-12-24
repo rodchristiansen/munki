@@ -91,7 +91,7 @@ private let manifestExtensions = ["", ".yaml", ".plist"]
 
 /// Gets a manifest from the server.
 /// Tries the exact name first, then falls back to common extensions (.yaml, .plist)
-/// if the initial request fails with HTTP 404.
+/// if the server does not have it. A server error stops at once.
 ///
 /// Returns:
 ///    string local path to the downloaded manifest
@@ -119,7 +119,8 @@ func getManifest(_ name: String, suppressErrors: Bool = false) throws -> String 
     let message = "Retrieving list of software for this machine..."
     
     var lastError: Error?
-    var lastHttpError: (Int, String)?
+    var notFound: (Int, String)?
+    var forbidden: (Int, String)?
     var triedExtension = false
     
     for ext in extensionsToTry {
@@ -158,19 +159,27 @@ func getManifest(_ name: String, suppressErrors: Bool = false) throws -> String 
             Manifests.shared.set(name, path: manifestLocalPath)
             return manifestLocalPath
             
-        } catch let FetchError.http(errorCode, description) {
-            // HTTP 404 - silently try next extension
-            if errorCode == 404 {
-                lastHttpError = (errorCode, description)
-                continue
-            }
-            // Other HTTP error - fail immediately
-            if !suppressErrors {
-                display.error("Could not retrieve manifest \(resourceName) from the server. HTTP error \(errorCode): \(description)")
-            }
-            throw ManifestError.http(errorCode: errorCode, description: description)
+        } catch let error as ManifestError {
+            // we have the manifest and it is bad; that is not a missing manifest
+            throw error
         } catch let FetchError.connection(errorCode, description) {
             throw ManifestError.connection(errorCode: errorCode, description: description)
+        } catch let error as FetchError where error.isNotFound {
+            // silently try the next extension
+            notFound = (404, error.localizedDescription)
+            continue
+        } catch let error as FetchError where error.httpStatusCode == 403 {
+            // some web servers and object stores answer 403 for a file they do
+            // not have, so try the other extensions, but never call it missing
+            forbidden = (403, error.localizedDescription)
+            continue
+        } catch let error as FetchError where error.httpStatusCode != nil {
+            // any other HTTP error - fail immediately
+            let errorCode = error.httpStatusCode ?? 0
+            if !suppressErrors {
+                display.error("Could not retrieve manifest \(resourceName) from the server: \(error.localizedDescription)")
+            }
+            throw ManifestError.http(errorCode: errorCode, description: error.localizedDescription)
         } catch {
             lastError = error
             // For non-HTTP errors on first attempt, try extensions before failing
@@ -183,22 +192,22 @@ func getManifest(_ name: String, suppressErrors: Bool = false) throws -> String 
             throw ManifestError.notRetrieved(error.localizedDescription)
         }
     }
-    
+
     // All extensions failed
-    if let (errorCode, description) = lastHttpError {
-        if !suppressErrors {
-            display.error("Could not retrieve manifest \(name) from the server. HTTP error \(errorCode): \(description)")
-        }
-        throw ManifestError.http(errorCode: errorCode, description: description)
-    }
-    
     if let error = lastError {
         if !suppressErrors {
             display.error("Could not retrieve manifest \(name) from the server: \(error.localizedDescription)")
         }
         throw ManifestError.notRetrieved(error.localizedDescription)
     }
-    
+
+    if let (errorCode, description) = forbidden ?? notFound {
+        if !suppressErrors {
+            display.error("Could not retrieve manifest \(name) from the server: \(description)")
+        }
+        throw ManifestError.http(errorCode: errorCode, description: description)
+    }
+
     throw ManifestError.notRetrieved("Failed to retrieve manifest \(name)")
 }
 

@@ -347,7 +347,8 @@ func downloadClientResources() {
 private let catalogExtensions = [".yaml", "", ".plist"]
 
 /// Attempt to download a catalog from the Munki server. Tries <name>.yaml
-/// first and falls back to <name> and <name>.plist on HTTP 404. The local
+/// first and falls back to <name> and <name>.plist if the server does not have
+/// it. A server error does not move on to another name. The local
 /// copy is always stored under the bare catalog name.
 /// Returns the path to the downloaded catalog file.
 /// Set by downloadCatalog when the last attempt failed only because the server
@@ -363,7 +364,7 @@ func downloadCatalog(_ catalogName: String) -> String? {
     let message = "Retrieving catalog \(catalogName)..."
     let nameHasExtension = [".yaml", ".plist", ".xml"].contains(where: { catalogName.hasSuffix($0) })
     let extensionsToTry = nameHasExtension ? [""] : catalogExtensions
-    var lastHttpError: (Int, String)?
+    var lastHttpError: String?
     var lastError: Error?
     for ext in extensionsToTry {
         let resourceName = catalogName + ext
@@ -376,12 +377,21 @@ func downloadCatalog(_ catalogName: String) -> String? {
             )
             display.detail("Retrieved catalog \(resourceName)")
             return catalogPath
-        } catch let FetchError.http(errorCode, description) {
-            if errorCode == 404 {
-                lastHttpError = (errorCode, description)
-                continue
+        } catch let error as FetchError where error.isNotFound || error.httpStatusCode == 403 {
+            // some web servers and object stores answer 403 for a file they do
+            // not have, so keep trying the other names
+            if lastHttpError == nil || !error.isNotFound {
+                lastHttpError = error.localizedDescription
             }
-            display.error("Could not retrieve catalog \(resourceName) from server. HTTP error \(errorCode): \(description)")
+            continue
+        } catch let error as FetchError where error.httpStatusCode != nil {
+            // the server is failing: the copy from an earlier run is better
+            // than another name, which may hold an out of date catalog
+            if (error.httpStatusCode ?? 0) >= 500, FileManager.default.fileExists(atPath: catalogPath) {
+                display.info("Could not retrieve catalog \(resourceName): \(error.localizedDescription). Using the copy from the last successful run.")
+                return catalogPath
+            }
+            display.error("Could not retrieve catalog \(resourceName) from server: \(error.localizedDescription)")
             return nil
         } catch let FetchError.connection(errorCode, description) {
             // The server was unreachable. A catalog we fetched on an earlier run is
@@ -409,8 +419,8 @@ func downloadCatalog(_ catalogName: String) -> String? {
             continue
         }
     }
-    if let (errorCode, description) = lastHttpError {
-        display.error("Could not retrieve catalog \(catalogName) from server. HTTP error \(errorCode): \(description)")
+    if let description = lastHttpError {
+        display.error("Could not retrieve catalog \(catalogName) from server: \(description)")
     } else if let error = lastError {
         display.error("Could not retrieve catalog \(catalogName) from server: \(error.localizedDescription)")
     }
