@@ -356,6 +356,91 @@ func removeFromSelfServeUninstalls(_ itemName: String) {
     removeItemFromSelfServeSection(itemname: itemName, section: "managed_uninstalls")
 }
 
+/// The key added to an installInfo entry to list the manifests that named
+/// the item
+let SOURCE_MANIFESTS_KEY = "source_manifests"
+
+/// installInfo list name -> item name -> names of the manifests that named
+/// the item, in the order encountered
+typealias SourceManifestTable = [String: [String: [String]]]
+
+/// a Singleton class to track which manifests named each item during an
+/// update check. This is kept apart from installInfo so that it can never
+/// be written to InstallInfo.plist.
+class SourceManifests {
+    static let shared = SourceManifests()
+
+    var table: SourceManifestTable
+
+    private init() {
+        table = SourceManifestTable()
+    }
+
+    func reset() {
+        table = SourceManifestTable()
+    }
+}
+
+/// Returns the name of the installInfo list that holds the entries for items
+/// named under the given manifest key, or nil if items under that key don't
+/// get entries of their own.
+func installInfoListName(forManifestKey key: String) -> String? {
+    switch key {
+    case "managed_installs", "managed_updates":
+        return "managed_installs"
+    case "managed_uninstalls":
+        return "removals"
+    case "optional_installs", "optional_uninstalls":
+        return key
+    default:
+        return nil
+    }
+}
+
+/// Notes in table that the manifest named manifestName names manifestItem
+/// under manifestKey. Manifests are remembered in the order they are first
+/// seen, each only once per item.
+func recordSourceManifest(
+    _ manifestName: String,
+    forItem manifestItem: String,
+    manifestKey: String,
+    in table: inout SourceManifestTable
+) {
+    guard let listName = installInfoListName(forManifestKey: manifestKey) else {
+        return
+    }
+    // installInfo entries are keyed by item name without any version
+    let itemName = nameAndVersion(
+        (manifestItem as NSString).lastPathComponent, onlySplitOnHyphens: true
+    ).0
+    var manifestNames = table[listName]?[itemName] ?? []
+    if manifestNames.contains(manifestName) {
+        return
+    }
+    manifestNames.append(manifestName)
+    table[listName, default: [:]][itemName] = manifestNames
+}
+
+/// Adds a source_manifests array to each installInfo entry for an item that
+/// was named by one or more manifests. Entries for items no manifest named
+/// (items another item requires, updates for another item, and automatic
+/// removals) are left without the key. Nothing else in installInfo changes.
+func addSourceManifests(from table: SourceManifestTable, to installInfo: inout PlistDict) {
+    for (listName, manifestNamesByItem) in table {
+        guard var entries = installInfo[listName] as? [PlistDict] else {
+            continue
+        }
+        for (index, entry) in entries.enumerated() {
+            if let itemName = entry["name"] as? String,
+               let manifestNames = manifestNamesByItem[itemName]
+            {
+                entries[index][SOURCE_MANIFESTS_KEY] = manifestNames
+            }
+        }
+        installInfo[listName] = entries
+    }
+}
+
 /// Processes keys in manifests to build the lists of items to install and
 /// remove.
 ///
@@ -461,9 +546,20 @@ func processManifest(
         featuredItems = Array(Set(featuredItems))
         installInfo["featured_items"] = featuredItems
     } else if let itemList = manifestdata[key] as? [String] {
+        // items in an embedded (conditional_items) manifest are attributed to
+        // the manifest that contains it
+        let sourceManifestName = manifestName ?? includeChain.last
         for item in itemList {
             if stopRequested() {
                 return // or throw?
+            }
+            if let sourceManifestName {
+                recordSourceManifest(
+                    sourceManifestName,
+                    forItem: item,
+                    manifestKey: key,
+                    in: &SourceManifests.shared.table
+                )
             }
             if key == "managed_installs" {
                 _ = await processInstall(
