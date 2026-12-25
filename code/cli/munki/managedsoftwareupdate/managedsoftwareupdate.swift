@@ -256,13 +256,16 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
 
     /// Tries to run a Munki preflight. If it exists and exits non-zero
     /// abort execution of the managedsoftwareupdate run, unless the
-    /// PreflightFailureAction preference is "continue"
-    private func runPreflight() async throws {
+    /// PreflightFailureAction preference is "continue". In that case
+    /// returns a warning for the caller to record once this session's
+    /// warnings log has been started; recording it here would put it in
+    /// the log that is about to be rotated away.
+    private func runPreflight() async throws -> String? {
         let result = await runPreOrPostScript(name: "preflight", runType: runtype)
         // Force a prefs refresh, in case preflight modified the prefs file.
         reloadPrefs()
         if result == 0 {
-            return
+            return nil
         }
         let prefValue = pref("PreflightFailureAction")
         let (failureAction, isValid) = preflightFailureAction(fromPrefValue: prefValue)
@@ -271,9 +274,7 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
                 "Unsupported PreflightFailureAction value: \(prefValue ?? "<none>"). Treating it as \"abort\".")
         }
         if failureAction == .continue {
-            display.warning(
-                "preflight script exited with status \(result); continuing because PreflightFailureAction is \"continue\".")
-            return
+            return "preflight script exited with status \(result); continuing because PreflightFailureAction is \"continue\"."
         }
         display.info("managedsoftwareupdate run aborted by preflight script: \(result)")
         // record the check result for use by Managed Software Center.app
@@ -577,7 +578,7 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
         }
         display.majorStatus("Starting...")
         sendStartNotification()
-        try await runPreflight() // can exit early
+        let preflightWarning = try await runPreflight() // can exit early
 
         let appleupdatesonly = (boolPref("AppleSoftwareUpdatesOnly") ?? false) || commonOptions.appleSUSPkgsOnly
         let skipMunkiCheck = commonOptions.installOnly || appleupdatesonly
@@ -590,6 +591,9 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
         munkiLogRotateMainLog()
         // archive the previous session's report
         Report.shared.archiveReport()
+        if let preflightWarning {
+            display.warning(preflightWarning)
+        }
 
         if appleupdatesonly, DisplayOptions.verbose > 0 {
             print("NOTE: managedsoftwareupdate is configured to process Apple Software Updates only.")
