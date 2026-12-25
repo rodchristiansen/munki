@@ -16,6 +16,8 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 
+import Foundation
+import Network
 import Testing
 
 struct headerDictFromListTests {
@@ -46,5 +48,75 @@ struct headerDictFromListTests {
         let headers = ["Referer: https://foo.com"]
         let headerDict = headerDictFromList(headers)
         #expect(headerDict["Referer"] == "https://foo.com")
+    }
+}
+
+/// Answers every request on a local port with one HTTP status
+private final class OneStatusServer {
+    let listener: NWListener
+
+    init(status: Int) throws {
+        listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { _, _, _, _ in
+                let response = "HTTP/1.1 \(status) Status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(response.utf8), contentContext: .finalMessage,
+                                isComplete: true, completion: .contentProcessed { _ in })
+            }
+        }
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { state in
+            if case .ready = state {
+                ready.signal()
+            }
+        }
+        listener.start(queue: .global())
+        _ = ready.wait(timeout: .now() + 5)
+    }
+
+    deinit {
+        listener.cancel()
+    }
+
+    var url: String {
+        "http://127.0.0.1:\(listener.port?.rawValue ?? 0)/thing"
+    }
+}
+
+struct fetchErrorNotFoundTests {
+    private func failure(fetching url: String) throws -> FetchError? {
+        let path = try #require(tempFile(), "Can't get a temp file path")
+        do {
+            _ = try getResourceIfChangedAtomically(url, destinationPath: path + ".dest")
+        } catch let error as FetchError {
+            return error
+        }
+        return nil
+    }
+
+    @Test func missingOnAServerIsNotFound() throws {
+        let server = try OneStatusServer(status: 404)
+        let error = try #require(try failure(fetching: server.url))
+        #expect(error.httpStatusCode == 404, "\(error)")
+        #expect(error.isNotFound)
+    }
+
+    @Test func serverErrorIsNotNotFound() throws {
+        let server = try OneStatusServer(status: 501)
+        let error = try #require(try failure(fetching: server.url))
+        #expect(error.httpStatusCode == 501, "\(error)")
+        #expect(!error.isNotFound)
+    }
+
+    @Test func missingFileInAFileRepoIsNotFound() throws {
+        let error = try #require(try failure(fetching: "file:///nonexistent/thing"))
+        #expect(error.isNotFound)
+    }
+
+    @Test func otherFailuresAreNotNotFound() {
+        #expect(!FetchError.connection(errorCode: -1001, description: "").isNotFound)
+        #expect(!FetchError.download(errorCode: -1, description: "disk full").isNotFound)
+        #expect(!FetchError.fileSystem("Could not move file").isNotFound)
     }
 }

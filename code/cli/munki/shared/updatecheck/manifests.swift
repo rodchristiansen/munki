@@ -91,7 +91,7 @@ private let manifestExtensions = ["", ".yaml", ".plist"]
 
 /// Gets a manifest from the server.
 /// Tries the exact name first, then falls back to common extensions (.yaml, .plist)
-/// if the initial request fails with HTTP 404.
+/// if the server does not have it. A server error stops at once.
 ///
 /// Returns:
 ///    string local path to the downloaded manifest
@@ -119,7 +119,8 @@ func getManifest(_ name: String, suppressErrors: Bool = false) throws -> String 
     let message = "Retrieving list of software for this machine..."
     
     var lastError: Error?
-    var lastHttpError: (Int, String)?
+    var notFound: (Int, String)?
+    var forbidden: (Int, String)?
     var triedExtension = false
     
     for ext in extensionsToTry {
@@ -158,19 +159,27 @@ func getManifest(_ name: String, suppressErrors: Bool = false) throws -> String 
             Manifests.shared.set(name, path: manifestLocalPath)
             return manifestLocalPath
             
-        } catch let FetchError.http(errorCode, description) {
-            // HTTP 404 - silently try next extension
-            if errorCode == 404 {
-                lastHttpError = (errorCode, description)
-                continue
-            }
-            // Other HTTP error - fail immediately
-            if !suppressErrors {
-                display.error("Could not retrieve manifest \(resourceName) from the server. HTTP error \(errorCode): \(description)")
-            }
-            throw ManifestError.http(errorCode: errorCode, description: description)
+        } catch let error as ManifestError {
+            // we have the manifest and it is bad; that is not a missing manifest
+            throw error
         } catch let FetchError.connection(errorCode, description) {
             throw ManifestError.connection(errorCode: errorCode, description: description)
+        } catch let error as FetchError where error.isNotFound {
+            // silently try the next extension
+            notFound = (404, error.localizedDescription)
+            continue
+        } catch let error as FetchError where error.httpStatusCode == 403 {
+            // some web servers and object stores answer 403 for a file they do
+            // not have, so try the other extensions, but never call it missing
+            forbidden = (403, error.localizedDescription)
+            continue
+        } catch let error as FetchError where error.httpStatusCode != nil {
+            // any other HTTP error - fail immediately
+            let errorCode = error.httpStatusCode ?? 0
+            if !suppressErrors {
+                display.error("Could not retrieve manifest \(resourceName) from the server: \(error.localizedDescription)")
+            }
+            throw ManifestError.http(errorCode: errorCode, description: error.localizedDescription)
         } catch {
             lastError = error
             // For non-HTTP errors on first attempt, try extensions before failing
@@ -183,23 +192,85 @@ func getManifest(_ name: String, suppressErrors: Bool = false) throws -> String 
             throw ManifestError.notRetrieved(error.localizedDescription)
         }
     }
-    
+
     // All extensions failed
-    if let (errorCode, description) = lastHttpError {
-        if !suppressErrors {
-            display.error("Could not retrieve manifest \(name) from the server. HTTP error \(errorCode): \(description)")
-        }
-        throw ManifestError.http(errorCode: errorCode, description: description)
-    }
-    
     if let error = lastError {
         if !suppressErrors {
             display.error("Could not retrieve manifest \(name) from the server: \(error.localizedDescription)")
         }
         throw ManifestError.notRetrieved(error.localizedDescription)
     }
-    
+
+    if let (errorCode, description) = forbidden ?? notFound {
+        if !suppressErrors {
+            display.error("Could not retrieve manifest \(name) from the server: \(description)")
+        }
+        throw ManifestError.http(errorCode: errorCode, description: description)
+    }
+
     throw ManifestError.notRetrieved("Failed to retrieve manifest \(name)")
+}
+
+/// Walks the fallback chain and returns the path and name of the first
+/// manifest the server has. Only a manifest the server says it does not have
+/// (HTTP 404) moves on to the next name; any other failure is thrown.
+func firstAvailableManifest(
+    _ identifiers: [String],
+    configured clientIdentifier: String,
+    fetch: (String) throws -> String
+) throws -> (path: String, identifier: String) {
+    var manifest = ""
+    var resolvedIdentifier = ""
+    for (index, identifier) in identifiers.enumerated() {
+        let isLastAttempt = index + 1 >= identifiers.count
+        display.detail("Requesting manifest \(identifier)...")
+        do {
+            manifest = try fetch(identifier)
+        } catch let ManifestError.http(errorCode, description) where errorCode == 404 {
+            // Manifest genuinely isn't on the server — fall through to the next
+            // identifier (and ultimately Orphaned/site_default).
+            if isLastAttempt {
+                // Nothing left to try: surface the 404 with the identifier, since
+                // getManifest suppressed its own error output.
+                display.error(
+                    "Could not retrieve manifest \(identifier) from the server. HTTP error \(errorCode): \(description)")
+                throw ManifestError.http(errorCode: errorCode, description: description)
+            }
+            if identifier == clientIdentifier {
+                // The explicitly-configured manifest is missing; degrading to a
+                // catch-all fallback is noteworthy.
+                display.warning(
+                    "Configured manifest \(identifier) not found on server (HTTP 404); falling back...")
+            } else {
+                // Routine probing of hostname/serial/catch-all candidates — quiet.
+                display.detail("Manifest \(identifier) not found...")
+            }
+            continue
+        } catch {
+            // Non-404 error (connection, auth, 5xx): log which identifier failed
+            // (getManifest suppressed its own output under suppressErrors) and
+            // surface it instead of masking a server problem behind the fallback
+            // chain. Offline, timed out or connection lost is not a problem with
+            // the manifest or the machine, so it is logged, not reported as an
+            // error; the caller says the check is deferred.
+            if let manifestError = error as? ManifestError,
+               manifestError.isTransientNetworkFailure,
+               boolPref("SuppressTransientDownloadWarnings") ?? true
+            {
+                display.info(
+                    "Could not reach the Munki server for manifest \(identifier): \(error.localizedDescription)")
+            } else {
+                display.error(
+                    "Could not retrieve manifest \(identifier) from the server: \(error.localizedDescription)")
+            }
+            throw error
+        }
+        if !manifest.isEmpty {
+            resolvedIdentifier = identifier
+            break
+        }
+    }
+    return (manifest, resolvedIdentifier)
 }
 
 /// Gets the primary client manifest from the server.
@@ -248,56 +319,10 @@ func getPrimaryManifest(alternateIdentifier: String? = nil) throws -> String {
     identifiers.append("Orphaned")
     identifiers.append("site_default")
 
-    var manifest = ""
-    var resolvedIdentifier = ""
-    for (index, identifier) in identifiers.enumerated() {
-        let isLastAttempt = index + 1 >= identifiers.count
-        display.detail("Requesting manifest \(identifier)...")
-        do {
-            manifest = try getManifest(identifier, suppressErrors: true)
-        } catch let ManifestError.http(errorCode, description) where errorCode == 404 {
-            // Manifest genuinely isn't on the server — fall through to the next
-            // identifier (and ultimately Orphaned/site_default).
-            if isLastAttempt {
-                // Nothing left to try: surface the 404 with the identifier, since
-                // getManifest suppressed its own error output.
-                display.error(
-                    "Could not retrieve manifest \(identifier) from the server. HTTP error \(errorCode): \(description)")
-                throw ManifestError.http(errorCode: errorCode, description: description)
-            }
-            if identifier == clientIdentifier {
-                // The explicitly-configured manifest is missing; degrading to a
-                // catch-all fallback is noteworthy.
-                display.warning(
-                    "Configured manifest \(identifier) not found on server (HTTP 404); falling back...")
-            } else {
-                // Routine probing of hostname/serial/catch-all candidates — quiet.
-                display.detail("Manifest \(identifier) not found...")
-            }
-            continue
-        } catch {
-            // Non-404 error (connection, auth, 5xx): log which identifier failed
-            // (getManifest suppressed its own output under suppressErrors) and
-            // surface it instead of masking a server problem behind the fallback
-            // chain. Offline, timed out or connection lost is not a problem with
-            // the manifest or the machine, so it is logged, not reported as an
-            // error; the caller says the check is deferred.
-            if let manifestError = error as? ManifestError,
-               manifestError.isTransientNetworkFailure,
-               boolPref("SuppressTransientDownloadWarnings") ?? true
-            {
-                display.info(
-                    "Could not reach the Munki server for manifest \(identifier): \(error.localizedDescription)")
-            } else {
-                display.error(
-                    "Could not retrieve manifest \(identifier) from the server: \(error.localizedDescription)")
-            }
-            throw error
-        }
-        if !manifest.isEmpty {
-            resolvedIdentifier = identifier
-            break
-        }
+    let (manifest, resolvedIdentifier) = try firstAvailableManifest(
+        identifiers, configured: clientIdentifier
+    ) {
+        try getManifest($0, suppressErrors: true)
     }
 
     // record info and return the path to the manifest

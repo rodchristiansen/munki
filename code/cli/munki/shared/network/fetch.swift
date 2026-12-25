@@ -36,6 +36,29 @@ enum FetchError: Error {
 }
 
 extension FetchError {
+    /// Start of the description of a missing file in a file:// repo
+    static let missingSourcePrefix = "Source does not exist: "
+
+    /// The HTTP status the server answered with, if it answered. HTTP errors
+    /// leave getHTTPfileIfChangedAtomically as .download, so both cases count.
+    var httpStatusCode: Int? {
+        switch self {
+        case let .http(errorCode, _), let .download(errorCode, _):
+            return errorCode >= 100 ? errorCode : nil
+        default:
+            return nil
+        }
+    }
+
+    /// True only when the repo says it does not have the resource. Falling back
+    /// to some other resource is safe then, and not after any other failure.
+    var isNotFound: Bool {
+        if case let .fileSystem(description) = self {
+            return description.hasPrefix(FetchError.missingSourcePrefix)
+        }
+        return httpStatusCode == 404
+    }
+
     /// NSURLError codes treated as transient network conditions.
     static let transientNetworkErrorCodes: Set<Int> = [
         NSURLErrorTimedOut, // -1001
@@ -500,7 +523,7 @@ func getHTTPfileIfChangedAtomically(
 func getFileIfChangedAtomically(_ path: String, destinationPath: String) throws -> Bool {
     let filemanager = FileManager.default
     if !pathExists(path) {
-        throw FetchError.fileSystem("Source does not exist: \(path)")
+        throw FetchError.fileSystem(FetchError.missingSourcePrefix + path)
     }
     guard let sourceAttrs = try? filemanager.attributesOfItem(atPath: path) else {
         throw FetchError.fileSystem("Could not get file attributes for: \(path)")
