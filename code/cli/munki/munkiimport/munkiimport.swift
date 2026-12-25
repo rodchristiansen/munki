@@ -826,12 +826,13 @@ struct MunkiImport: AsyncParsableCommand {
             printStderr("Error saving pkginfo: \(error)")
             throw ExitCode(-1)
         }
-        // Rebuild the catalogs silently after import
-        if !munkiImportOptions.nointeractive {
-            let makecatalogOptions = MakeCatalogOptions(verbose: false)
-            var catalogsmaker = try await CatalogsMaker(repo: repo, options: makecatalogOptions)
-            await catalogsmaker.makecatalogs()
-            // Continue even if makecatalogs fails
+        // rebuild catalogs if --rebuild-catalogs was specified; if interactive,
+        // rebuild them without asking first
+        if munkiImportOptions.rebuildCatalogs {
+            print("Rebuilding catalogs...")
+            try await performCatalogRebuild(repo: repo)
+        } else if !munkiImportOptions.nointeractive {
+            try await performCatalogRebuild(repo: repo)
         }
         // Open the saved pkginfo in the configured editor (non-blocking)
         if !munkiImportOptions.nointeractive,
@@ -840,6 +841,17 @@ struct MunkiImport: AsyncParsableCommand {
            let repoRoot = getRepoRootPath(from: repoURL, repo: repo) {
             let fullPath = (repoRoot as NSString).appendingPathComponent(pkginfoPath)
             let _ = runCLI("/usr/bin/open", arguments: ["-a", editor, fullPath])
+        }
+    }
+}
+
+private func performCatalogRebuild(repo: Repo) async throws {
+    let makecatalogOptions = MakeCatalogOptions()
+    var catalogsmaker = try await CatalogsMaker(repo: repo, options: makecatalogOptions)
+    await catalogsmaker.makecatalogs()
+    if !catalogsmaker.errors.isEmpty {
+        for error in catalogsmaker.errors {
+            printStderr(error)
         }
     }
 }
