@@ -592,12 +592,16 @@ func sanitizeForYaml(_ object: Any) -> Any {
         return "__YAML_NULL_SENTINEL__"
     case let nsNumber as NSNumber:
         // Handle boolean values first
-        if nsNumber === kCFBooleanTrue {
-            return true
-        }
-        if nsNumber === kCFBooleanFalse {
-            return false
-        }
+        // (off Darwin there are no CFBoolean singletons; a boolean is caught
+        // by its "c" encoding below)
+        #if canImport(Darwin)
+            if nsNumber === kCFBooleanTrue {
+                return true
+            }
+            if nsNumber === kCFBooleanFalse {
+                return false
+            }
+        #endif
         
         // Get the underlying CFNumber type to determine how to convert
         let objCType = String(cString: nsNumber.objCType)

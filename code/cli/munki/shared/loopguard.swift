@@ -29,7 +29,11 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 
-import CryptoKit
+#if canImport(CryptoKit)
+    import CryptoKit
+#else
+    import Crypto
+#endif
 import Foundation
 
 // MARK: - Trigger
@@ -176,12 +180,14 @@ struct LoopSuppressedReportItem: Codable {
 // MARK: - Guard
 
 final class LoopGuard {
-    /// Process-wide instance configured from preferences.
-    static let shared: LoopGuard = {
-        let enabled = boolPref("LoopGuardEnabled") ?? true
-        let maxDays = intPref("LoopMaxTime") ?? defaultMaxSuppressionDays
-        return LoopGuard(isBootstrap: pathExists(CHECKANDINSTALLATSTARTUPFLAG), disabled: !enabled, maxSuppressionDays: maxDays)
-    }()
+    #if os(macOS)
+        /// Process-wide instance configured from preferences.
+        static let shared: LoopGuard = {
+            let enabled = boolPref("LoopGuardEnabled") ?? true
+            let maxDays = intPref("LoopMaxTime") ?? defaultMaxSuppressionDays
+            return LoopGuard(isBootstrap: pathExists(CHECKANDINSTALLATSTARTUPFLAG), disabled: !enabled, maxSuppressionDays: maxDays)
+        }()
+    #endif
 
     /// The running client version, folded into every fingerprint so a client
     /// upgrade clears standing suppressions once. Set by managedsoftwareupdate
@@ -210,7 +216,13 @@ final class LoopGuard {
          now: @escaping () -> Date = Date.init,
          bootTime: @escaping () -> Date = LoopGuard.systemBootTime)
     {
-        self.baseDir = baseDir ?? managedInstallsDir()
+        #if os(macOS)
+            self.baseDir = baseDir ?? managedInstallsDir()
+        #else
+            // Only the fingerprint functions are used off macOS, by makecatalogs;
+            // there is no client and so no ManagedInstalls directory.
+            self.baseDir = baseDir ?? ""
+        #endif
         self.isBootstrap = isBootstrap
         self.disabled = disabled
         self.maxSuppressionDays = maxSuppressionDays > 0 ? maxSuppressionDays : LoopGuard.defaultMaxSuppressionDays
@@ -860,12 +872,14 @@ final class LoopGuard {
     // MARK: - Boot time
 
     static func systemBootTime() -> Date {
-        var tv = timeval()
-        var size = MemoryLayout<timeval>.size
-        var mib = [CTL_KERN, KERN_BOOTTIME]
-        if sysctl(&mib, 2, &tv, &size, nil, 0) == 0 {
-            return Date(timeIntervalSince1970: TimeInterval(tv.tv_sec) + TimeInterval(tv.tv_usec) / 1_000_000)
-        }
+        #if os(macOS)
+            var tv = timeval()
+            var size = MemoryLayout<timeval>.size
+            var mib = [CTL_KERN, KERN_BOOTTIME]
+            if sysctl(&mib, 2, &tv, &size, nil, 0) == 0 {
+                return Date(timeIntervalSince1970: TimeInterval(tv.tv_sec) + TimeInterval(tv.tv_usec) / 1_000_000)
+            }
+        #endif
         return Date.distantPast
     }
 }
