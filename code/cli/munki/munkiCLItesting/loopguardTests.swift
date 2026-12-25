@@ -787,6 +787,25 @@ final class LoopGuardTests {
         #expect(g.packageState(name: "Foo")?.attemptCount == 1)
     }
 
+    @Test func archivesFromBeforeTheWindowAreSkippedByName() throws {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        try FileManager.default.createDirectory(atPath: "\(root)/Archives", withIntermediateDirectories: true)
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd-HHmmss"
+        // archived three days ago: not read, whatever it claims to hold
+        let old: PlistDict = ["StartTime": base, "InstallResults": [["name": "Old", "version": "1", "status": 0, "time": base]]]
+        try writePlist(old, toFile: "\(root)/Archives/ManagedInstallReport-\(f.string(from: base.addingTimeInterval(-3 * 86400))).plist")
+        // archived an hour ago
+        let recent: PlistDict = ["StartTime": base.addingTimeInterval(-7200),
+                                 "InstallResults": [["name": "Recent", "version": "1", "status": 0, "time": base.addingTimeInterval(-7000)]]]
+        try writePlist(recent, toFile: "\(root)/Archives/ManagedInstallReport-\(f.string(from: base.addingTimeInterval(-3600))).plist")
+        let g = makeGuard(root)
+        #expect(g.packageState(name: "Old") == nil)
+        #expect(g.packageState(name: "Recent")?.attemptCount == 1)
+    }
+
     @Test func itemFinalizedByAShutdownOrAnInstallerRestartIsDeferredNotPaused() async {
         let root = makeTempRoot()
         defer { try? FileManager.default.removeItem(atPath: root) }

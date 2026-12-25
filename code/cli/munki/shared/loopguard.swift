@@ -919,6 +919,10 @@ final class LoopGuard {
         guard let entries = try? fm.contentsOfDirectory(atPath: archivesDir) else { return }
         let cutoff = historyCutoff
         for entry in entries.sorted() where entry.hasPrefix("ManagedInstallReport-") && entry.hasSuffix(".plist") {
+            // A report is archived when the next run starts, so one archived
+            // before the window began holds nothing inside it; skip it by
+            // name rather than reading every archive on every run.
+            if let archived = LoopGuard.dateFromArchiveName(entry), archived < cutoff { continue }
             let path = (archivesDir as NSString).appendingPathComponent(entry)
             guard let report = (try? readPlist(fromFile: path)) as? PlistDict else { continue }
             let startTime = (report["StartTime"] as? Date) ?? LoopGuard.dateFromArchiveName(entry)
