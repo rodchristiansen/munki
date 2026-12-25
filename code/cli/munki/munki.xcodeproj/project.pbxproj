@@ -416,6 +416,10 @@
 		C07A6FDC2C2CF19600090743 /* cliutils.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07A6FD92C2CF19600090743 /* cliutils.swift */; };
 		C07A9D9A2C83DDD000D5D4B2 /* installinfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07A9D992C83DDD000D5D4B2 /* installinfo.swift */; };
 		C07A9D9B2C83DDD000D5D4B2 /* installinfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07A9D992C83DDD000D5D4B2 /* installinfo.swift */; };
+		4D3EB234D0610112B47CFFE5 /* installwindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B491E97C46052F98BAE4B68 /* installwindow.swift */; };
+		3B3F31B9517F7E67CC7E6C9D /* installwindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B491E97C46052F98BAE4B68 /* installwindow.swift */; };
+		C8A8FD48D685838E66EEFAF8 /* installwindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B491E97C46052F98BAE4B68 /* installwindow.swift */; };
+		15799EDDC34D41DC7852D035 /* installwindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB795C78CE19E638AD3BFAFA /* installwindowTests.swift */; };
 		C07A9D9D2C86CB3A00D5D4B2 /* msuoptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07A9D9C2C86CB3A00D5D4B2 /* msuoptions.swift */; };
 		C07A9D9E2C86CB3A00D5D4B2 /* msuoptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07A9D9C2C86CB3A00D5D4B2 /* msuoptions.swift */; };
 		C07AED632C66CFBD00DE6119 /* appinventory.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07AED622C66CFBD00DE6119 /* appinventory.swift */; };
@@ -912,6 +916,8 @@
 		C07A6FD52C2B7F2100090743 /* FileRepo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileRepo.swift; sourceTree = "<group>"; };
 		C07A6FD92C2CF19600090743 /* cliutils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = cliutils.swift; sourceTree = "<group>"; };
 		C07A9D992C83DDD000D5D4B2 /* installinfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = installinfo.swift; sourceTree = "<group>"; };
+		1B491E97C46052F98BAE4B68 /* installwindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = installwindow.swift; sourceTree = "<group>"; };
+		AB795C78CE19E638AD3BFAFA /* installwindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = installwindowTests.swift; sourceTree = "<group>"; };
 		C07A9D9C2C86CB3A00D5D4B2 /* msuoptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = msuoptions.swift; sourceTree = "<group>"; };
 		C07AED622C66CFBD00DE6119 /* appinventory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = appinventory.swift; sourceTree = "<group>"; };
 		C07AED652C66D0A000DE6119 /* facts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = facts.swift; sourceTree = "<group>"; };
@@ -1361,6 +1367,7 @@
 				C0209B882C63DDF1007664A0 /* info.swift */,
 				C043ED212C483ED40047C025 /* installer */,
 				C07A9D992C83DDD000D5D4B2 /* installinfo.swift */,
+				1B491E97C46052F98BAE4B68 /* installwindow.swift */,
 				C0C4091C2D86548800704005 /* keychain.swift */,
 				C008A0502D18BB780073ADBA /* launchd.swift */,
 				C0D9C2562C5D391C0019A067 /* LaunchdJob.swift */,
@@ -1529,6 +1536,7 @@
 				C0AD961F2F3E58D80029A293 /* fileUtilsTests.swift */,
 				C0AD96202F3E58D80029A293 /* installationstateTests.swift */,
 				C0AD96212F3E58D80029A293 /* keychainTests.swift */,
+				AB795C78CE19E638AD3BFAFA /* installwindowTests.swift */,
 				C0AD96222F3E58D80029A293 /* makepkginfolibTests.swift */,
 				C0AD96232F3E58D80029A293 /* manifestsTests.swift */,
 				C0AD96242F3E58D80029A293 /* pkgutilsTests.swift */,
@@ -2383,6 +2391,7 @@
 				C0AD96362F3E58D80029A293 /* fileUtilsTests.swift in Sources */,
 				C0AD96372F3E58D80029A293 /* installationstateTests.swift in Sources */,
 				C0AD96382F3E58D80029A293 /* keychainTests.swift in Sources */,
+				15799EDDC34D41DC7852D035 /* installwindowTests.swift in Sources */,
 				C0AD96392F3E58D80029A293 /* makepkginfolibTests.swift in Sources */,
 				C0AD963A2F3E58D80029A293 /* manifestsTests.swift in Sources */,
 				C0AD963B2F3E58D80029A293 /* pkgutilsTests.swift in Sources */,
@@ -2435,6 +2444,7 @@
 				C0684E762DC7BEB10091E774 /* reports.swift in Sources */,
 				C0684E742DC7BE910091E774 /* munkilog.swift in Sources */,
 				C0684E8F2DC7E2F90091E774 /* installinfo.swift in Sources */,
+				4D3EB234D0610112B47CFFE5 /* installwindow.swift in Sources */,
 				C0684E7E2DC7C3850091E774 /* osutils.swift in Sources */,
 				C0684E7B2DC7BF720091E774 /* munkihash.swift in Sources */,
 				C0684E7A2DC7BF590091E774 /* scriptutils.swift in Sources */,
@@ -2529,6 +2539,7 @@
 				C01364582C3265D6008DB215 /* display.swift in Sources */,
 				C01792DC2C6FFAC6008CBC22 /* catalogs.swift in Sources */,
 				C07A9D9A2C83DDD000D5D4B2 /* installinfo.swift in Sources */,
+				3B3F31B9517F7E67CC7E6C9D /* installwindow.swift in Sources */,
 				C07074EB2C34A6AD00B86310 /* versionutils.swift in Sources */,
 				C01792E82C74F989008CBC22 /* selfservice.swift in Sources */,
 				C06C21342C8793720023E9D9 /* bootstrapping.swift in Sources */,
@@ -2553,6 +2564,7 @@
 				C0A9B0012FE000010000A184 /* catalognames.swift in Sources */,
 				C0011CB92C7F86480004ED70 /* distributednotifications.swift in Sources */,
 				C07A9D9B2C83DDD000D5D4B2 /* installinfo.swift in Sources */,
+				C8A8FD48D685838E66EEFAF8 /* installwindow.swift in Sources */,
 				C01364442C2DD1BA008DB215 /* plistutils.swift in Sources */,
 				C01364462C2E051F008DB215 /* makecatalogslib.swift in Sources */,
 				C01792EC2C75089F008CBC22 /* licensing.swift in Sources */,

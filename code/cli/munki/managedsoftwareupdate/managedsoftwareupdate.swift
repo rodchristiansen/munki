@@ -416,6 +416,10 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
 
     /// Do the automatic (background) install tasks
     private mutating func handleAutoInstallTasks() async {
+        // install_window applies only to scheduled background runs. Bootstrap
+        // (checkandinstallatstartup) and a restart the user chose
+        // (installatstartup) install everything they can.
+        let enforceInstallWindows = runtype == "auto"
         if currentGUIUsers().isEmpty {
             // we're at the loginwindow
             if boolPref("SuppressAutoInstall") ?? false {
@@ -435,7 +439,8 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
                 munkiLog("Installing only items marked unattended because SuppressLoginwindowInstall is true.")
                 _ = await doInstallTasks(
                     onlyUnattended: true,
-                    considerBlockingApps: false
+                    considerBlockingApps: false,
+                    enforceInstallWindows: enforceInstallWindows
                 )
                 return
             }
@@ -452,7 +457,8 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             restartAction = await doInstallTasks(
                 doAppleUpdates: appleUpdateCount > 0,
                 onlyUnattended: false,
-                considerBlockingApps: false
+                considerBlockingApps: false,
+                enforceInstallWindows: enforceInstallWindows
             )
             // reset our count of available updates
             munkiUpdateCount = 0
@@ -474,7 +480,8 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             _ = await doInstallTasks(
                 doAppleUpdates: appleUpdateCount > 0,
                 onlyUnattended: true,
-                considerBlockingApps: true
+                considerBlockingApps: true,
+                enforceInstallWindows: enforceInstallWindows
             )
             // send a notification event so MSC can update its display
             // if needed
