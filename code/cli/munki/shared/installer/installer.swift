@@ -293,6 +293,11 @@ func installWithInstallInfo(
     var restartFlag = false
     var itemIndex = 0
     var skippedInstalls = [PlistDict]()
+    // progress messages count only the items this run is limited to
+    var progressIndex = 0
+    let progressCount = installList.filter {
+        onlyItems?.contains($0.getString(for: "name", fallback: "<unknown>")) ?? true
+    }.count
     for item in installList {
         if stopRequested() {
             return (restartFlag, skippedInstalls)
@@ -311,6 +316,7 @@ func installWithInstallInfo(
             display.debug1("Skipping install of \(itemName) because this run is limited to other items.")
             continue
         }
+        progressIndex += 1
         if installerType == "startosinstall" {
             skippedInstalls.append(item)
             display.debug1("Skipping install of \(itemName) because it's a startosinstall item, which is no longer supported.")
@@ -352,7 +358,7 @@ func installWithInstallInfo(
         }
 
         // Attempt actual install
-        display.majorStatus("Installing \(displayName) (\(itemIndex) of \(installList.count))")
+        display.majorStatus("Installing \(displayName) (\(progressIndex) of \(progressCount))")
         let (retcode, restartNeededForThisItem) = await installItem(item)
         restartFlag = restartFlag || restartNeededForThisItem
 
@@ -602,11 +608,14 @@ func processRemovals(
     var restartFlag = false
     var index = 0
     var skippedRemovals = [PlistDict]()
+    // progress messages count only the items this run is limited to
+    let progressCount = removalList.filter {
+        onlyItems?.contains($0.getString(for: "name", fallback: "<unknown>")) ?? true
+    }.count
 
     for item in removalList {
         let itemName = item.getString(for: "name", fallback: "<unknown>")
         let displayName = item.getString(for: "display_name", fallback: itemName)
-        index += 1
 
         if let onlyItems, !onlyItems.contains(itemName) {
             // keep the item pending; it's left for a later run
@@ -614,6 +623,7 @@ func processRemovals(
             display.debug1("Skipping removal of \(itemName) because this run is limited to other items.")
             continue
         }
+        index += 1
         if onlyUnattended {
             let unattendedUninstall = item["unattended_uninstall"] as? Bool ?? false
             if !unattendedUninstall {
@@ -662,7 +672,7 @@ func processRemovals(
         }
 
         // now actually attempt to uninstall the item!
-        display.majorStatus("Removing \(displayName) (\(index) of \(removalList.count))")
+        display.majorStatus("Removing \(displayName) (\(index) of \(progressCount))")
         let (retcode, restartForThisItem) = await uninstallItem(item)
         restartFlag = restartFlag || restartForThisItem
 

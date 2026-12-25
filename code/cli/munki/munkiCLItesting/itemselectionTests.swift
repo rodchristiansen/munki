@@ -131,6 +131,88 @@ struct selectItemsTests {
         #expect(selection.installs == ["App", "AppUpdate"])
     }
 
+    @Test func anUpdateSharedWithAnUnselectedPendingItemIsLeftPending() {
+        let installInfo: PlistDict = [
+            "managed_installs": [
+                install("App"),
+                install("OtherApp"),
+                install("OtherAppHelper", updateFor: ["OtherApp"]),
+                install("SharedPlugin", updateFor: ["App", "OtherApp-1.0"]),
+                install("AppOnlyUpdate", updateFor: ["App"]),
+            ],
+        ]
+        let selection = selectItems(named: ["App"], in: installInfo)
+        #expect(selection.installs == ["App", "AppOnlyUpdate"])
+        #expect(selection.updatesNotSelected == ["SharedPlugin": ["OtherApp"]])
+    }
+
+    @Test func aSharedUpdateIsSelectedWhenAllTheItemsItUpdatesAre() {
+        let installInfo: PlistDict = [
+            "managed_installs": [
+                install("App"),
+                install("OtherApp"),
+                install("SharedPlugin", updateFor: ["App", "OtherApp"]),
+            ],
+        ]
+        let selection = selectItems(named: ["OtherApp", "App"], in: installInfo)
+        #expect(selection.installs == ["App", "OtherApp", "SharedPlugin"])
+        #expect(selection.updatesNotSelected.isEmpty)
+    }
+
+    @Test func aSharedUpdateIsSelectedWhenTheOtherItemItUpdatesIsNotPending() {
+        let installInfo: PlistDict = [
+            "managed_installs": [
+                install("App"),
+                install("SharedPlugin", updateFor: ["App", "OtherApp"]),
+            ],
+            "processed_installs": ["App", "OtherApp"],
+        ]
+        let selection = selectItems(named: ["App"], in: installInfo)
+        #expect(selection.installs == ["App", "SharedPlugin"])
+        #expect(selection.updatesNotSelected.isEmpty)
+    }
+
+    @Test func aSharedUpdateIsSelectedWhenTheOtherItemIsRequiredAnyway() {
+        // listed before the items that get OtherApp selected, so this is
+        // only right if the selection is repeated until it stops growing
+        let installInfo: PlistDict = [
+            "managed_installs": [
+                install("SharedPlugin", updateFor: ["App", "OtherApp"]),
+                install("OtherApp"),
+                install("App", requires: ["OtherApp"]),
+            ],
+        ]
+        let selection = selectItems(named: ["App"], in: installInfo)
+        #expect(selection.installs == ["App", "OtherApp", "SharedPlugin"])
+        #expect(selection.updatesNotSelected.isEmpty)
+    }
+
+    @Test func namingASharedUpdateSelectsEveryPendingItemItUpdates() {
+        let installInfo: PlistDict = [
+            "managed_installs": [
+                install("App"),
+                install("OtherApp"),
+                install("SharedPlugin", updateFor: ["App", "OtherApp"]),
+                install("Unrelated"),
+            ],
+        ]
+        let selection = selectItems(named: ["SharedPlugin"], in: installInfo)
+        #expect(selection.installs == ["App", "OtherApp", "SharedPlugin"])
+        #expect(selection.updatesNotSelected.isEmpty)
+    }
+
+    @Test func aMisspelledNameSelectsNothing() {
+        let installInfo: PlistDict = [
+            "managed_installs": [install("Firefox"), install("Chrome")],
+            "removals": [removal("Skype")],
+        ]
+        for name in ["Firefx", "Firefox ", " ", "*", "Firefox-", "-1.0"] {
+            let selection = selectItems(named: [name], in: installInfo)
+            #expect(selection.installs.isEmpty)
+            #expect(selection.removals.isEmpty)
+        }
+    }
+
     @Test func itemsThatRequireASelectedItemAreNotSelectedForInstall() {
         let installInfo: PlistDict = [
             "managed_installs": [

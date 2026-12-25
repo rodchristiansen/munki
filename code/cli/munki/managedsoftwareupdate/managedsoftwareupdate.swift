@@ -262,6 +262,9 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
                 onlyInstalls: selection.installs, onlyRemovals: selection.removals
             )
         }
+        for (name, otherNames) in selection.updatesNotSelected.sorted(by: { $0.key < $1.key }) {
+            display.info("\(name) is left pending: it is also an update for \(otherNames.joined(separator: ", ")), which is pending but was not selected with --item.")
+        }
         for name in selection.notPending {
             display.info("\(name) has no pending install or removal.")
         }

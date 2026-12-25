@@ -23,6 +23,10 @@ struct ItemSelection: Equatable {
     var installs = Set<String>()
     /// names of the pending removals to process
     var removals = Set<String>()
+    /// pending updates for a selected install that were not selected, because
+    /// they are also an update for a pending install that was not selected.
+    /// Maps the name of each such update to the names of those installs.
+    var updatesNotSelected = [String: [String]]()
     /// requested names that are in the manifests for this machine,
     /// but that have no pending install or removal
     var notPending = [String]()
@@ -49,6 +53,11 @@ private func prerequisiteNames(_ item: PlistDict) -> [String] {
 /// Since items can't correctly be installed or removed on their own:
 ///   - a selected install also selects the pending installs it requires or is
 ///     an update_for, and the pending installs that are an update_for it
+///   - but an update is not selected just because it is an update_for a
+///     selected install if it is also an update_for another pending install
+///     that is not selected. Installing it would mean installing that other
+///     item as well, which nobody asked for, so it is left pending and
+///     reported in updatesNotSelected.
 ///   - a selected removal also selects the pending removals that require it or
 ///     are an update_for it, since those must be removed first
 func selectItems(named requestedNames: [String], in installInfo: PlistDict) -> ItemSelection {
@@ -63,6 +72,11 @@ func selectItems(named requestedNames: [String], in installInfo: PlistDict) -> I
             return requestedName == "\(name(item))-\(version)"
         }
         return false
+    }
+    func updateForNames(_ item: PlistDict) -> [String] {
+        return (item["update_for"] as? [String] ?? []).map {
+            nameAndVersion($0, onlySplitOnHyphens: true).0
+        }
     }
     func isRequested(_ item: PlistDict) -> Bool {
         return requestedNames.contains { matches(item, $0) }
@@ -90,13 +104,24 @@ func selectItems(named requestedNames: [String], in installInfo: PlistDict) -> I
                     prerequisiteNames(item).filter { pendingInstallNames.contains($0) }
                 )
             } else {
-                // select this item if it's an update for a selected item
-                let updateFor = (item["update_for"] as? [String] ?? []).map {
-                    nameAndVersion($0, onlySplitOnHyphens: true).0
-                }
-                if updateFor.contains(where: { selection.installs.contains($0) }) {
+                // select this item if it's an update for a selected item,
+                // unless that would pull in some other pending item
+                let updateFor = updateForNames(item)
+                if updateFor.contains(where: { selection.installs.contains($0) }),
+                   !updateFor.contains(where: {
+                       pendingInstallNames.contains($0) && !selection.installs.contains($0)
+                   })
+                {
                     selection.installs.insert(name(item))
                 }
+            }
+        }
+    }
+    for item in installList where !selection.installs.contains(name(item)) {
+        let updateFor = updateForNames(item)
+        if updateFor.contains(where: { selection.installs.contains($0) }) {
+            selection.updatesNotSelected[name(item)] = updateFor.filter {
+                pendingInstallNames.contains($0) && !selection.installs.contains($0)
             }
         }
     }
