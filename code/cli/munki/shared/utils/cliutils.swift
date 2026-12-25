@@ -30,6 +30,9 @@ func get_uptime() -> Double {
     return seconds
 }
 
+/// Exit code reported for a process stopped by run(limit:)
+let PROCESS_TIMED_OUT_EXIT_CODE = -98
+
 struct CLIResults {
     var exitcode: Int = 0
     var output: String = "" // process stdout
@@ -536,6 +539,77 @@ class AsyncProcessRunner {
         status.phase = .ended
         status.terminationStatus = task.terminationStatus
         results.exitcode = Int(task.terminationStatus)
+        delegate?.processUpdated()
+    }
+
+    /// Runs the process for at most `limit` seconds of uptime (time asleep is
+    /// not counted). A limit of 0 or less is no limit, exactly like run().
+    ///
+    /// A process that is still running at the limit, along with anything left
+    /// in its process group, is sent SIGTERM and then, `grace` seconds later,
+    /// SIGKILL. The result has timedOut set.
+    func run(limit: Int, grace: Double = 10) async {
+        if limit <= 0 {
+            await run()
+            return
+        }
+        do {
+            try task.run()
+        } catch {
+            results.failureDetail.append("error running \(task.executableURL?.path ?? "")")
+            results.failureDetail.append(": \(error.localizedDescription)")
+            results.exitcode = -1
+            status.phase = .ended
+            delegate?.processUpdated()
+            return
+        }
+        status.phase = .started
+        delegate?.processUpdated()
+
+        let pid = task.processIdentifier
+        // only ever signal a group the child leads, never our own
+        let leadsGroup = getpgid(pid) == pid
+        let deadline = get_uptime() + Double(limit)
+        while task.isRunning, get_uptime() < deadline {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        if task.isRunning {
+            results.timedOut = true
+            results.failureDetail.append("ERROR: \(task.executableURL?.path ?? "") timed out after \(limit) seconds")
+            let target = leadsGroup ? -pid : pid
+            let noSignal: Int32 = 0 // only asks whether anything is still there
+            Darwin.kill(target, SIGTERM)
+            let killTime = get_uptime() + grace
+            while task.isRunning || Darwin.kill(target, noSignal) == 0, get_uptime() < killTime {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            Darwin.kill(target, SIGKILL)
+            // a process in uninterruptible sleep may not die; don't wait forever
+            let giveUpTime = get_uptime() + 5
+            while task.isRunning, get_uptime() < giveUpTime {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+        }
+
+        let timestamp = get_uptime()
+        while (task.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler != nil ||
+            (task.standardError as? Pipe)?.fileHandleForReading.readabilityHandler != nil
+        {
+            // wait no more than 1 second for stdout and stderr to close
+            if get_uptime() >= timestamp + Double(1.0) {
+                break
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        status.phase = .ended
+        if results.timedOut {
+            results.exitcode = PROCESS_TIMED_OUT_EXIT_CODE
+        } else {
+            status.terminationStatus = task.terminationStatus
+            results.exitcode = Int(task.terminationStatus)
+        }
         delegate?.processUpdated()
     }
 
