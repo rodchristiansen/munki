@@ -110,6 +110,8 @@ extension MainWindowController: WKNavigationDelegate {
             highlightSidebarItemByPage(MunkiURL.myItems.rawValue)
         } else if pagename == "updates.html" || pagename.hasPrefix("updatedetail-") {
             highlightSidebarItemByPage(MunkiURL.updates.rawValue)
+        } else if pagename == "history.html" || pagename.hasPrefix("historydetail-") {
+            highlightSidebarItemByPage(MunkiURL.history.rawValue)
         } else {
             // no idea what type of item it is, highlight nothing
             highlightSidebarItemByPage("")

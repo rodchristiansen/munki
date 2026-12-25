@@ -4,8 +4,32 @@
 /* Multiple Apple updates message */
 "%@ available Apple updates" = "%@ available Apple updates";
 
+/* History count */
+"%@ errors" = "%@ errors";
+
+/* History count */
+"%@ failures" = "%@ failures";
+
+/* History count */
+"%@ installs" = "%@ installs";
+
+/* History count */
+"%@ items pending" = "%@ items pending";
+
+/* History count */
+"%@ items processed" = "%@ items processed";
+
 /* Multiple Updates message */
 "%@ pending updates" = "%@ pending updates";
+
+/* History count */
+"%@ removals" = "%@ removals";
+
+/* History count */
+"%@ updates" = "%@ updates";
+
+/* History count */
+"%@ warnings" = "%@ warnings";
 
 /* One managed update message */
 "1 additional pending update" = "1 additional pending update";
@@ -13,8 +37,32 @@
 /* One Apple update message */
 "1 available Apple update" = "1 available Apple update";
 
+/* History count */
+"1 error" = "1 error";
+
+/* History count */
+"1 failure" = "1 failure";
+
+/* History count */
+"1 install" = "1 install";
+
+/* History count */
+"1 item pending" = "1 item pending";
+
+/* History count */
+"1 item processed" = "1 item processed";
+
 /* One Update message */
 "1 pending update" = "1 pending update";
+
+/* History count */
+"1 removal" = "1 removal";
+
+/* History count */
+"1 update" = "1 update";
+
+/* History count */
+"1 warning" = "1 warning";
 
 /* Logout Required detail */
 "A logout is required before updating. Log out and update now?" = "A logout is required before updating. Log out and update now?";
@@ -76,6 +124,9 @@
 /* Pre Install Uninstall Upgrade Alert Title */
 "Attention" = "Attention";
 
+/* History run type: periodic background run */
+"Automatic" = "Automatic";
+
 /* Cancel button title/short action text */
 "Cancel" = "Cancel";
 
@@ -100,8 +151,14 @@
 /* Sidebar Category label */
 "Category:" = "Category:";
 
+/* History column title */
+"Changes" = "Changes";
+
 /* Check Again button title */
 "Check Again" = "Check Again";
+
+/* History run type */
+"Check and install at startup" = "Check and install at startup";
 
 /* managedsoftwareupdate message */
 "Checking Apple Software Update catalog..." = "Checking Apple Software Update catalog...";
@@ -118,6 +175,12 @@
 /* Checking For Updates message */
 "Checking for updates..." = "Checking for updates...";
 
+/* History run result */
+"Completed" = "Completed";
+
+/* History run result */
+"Completed with errors" = "Completed with errors";
+
 /* Blocking Apps Running title */
 "Conflicting applications running" = "Conflicting applications running";
 
@@ -130,6 +193,12 @@
 /* Unavailable long action text */
 "Currently Unavailable" = "Currently Unavailable";
 
+/* History run type: run from the command line */
+"Custom" = "Custom";
+
+/* History column title */
+"Date" = "Date";
+
 /* Deny button text */
 "Deny" = "Deny";
 
@@ -138,6 +207,9 @@
 
 /* Sidebar Developer label */
 "Developer:" = "Developer:";
+
+/* History run result */
+"Did not finish" = "Did not finish";
 
 /* managedsoftwareupdate message */
 "Done." = "Done.";
@@ -157,11 +229,23 @@
 /* Sidebar Due label */
 "Due:" = "Due:";
 
+/* History column title */
+"Duration" = "Duration";
+
+/* History detail section title */
+"Errors" = "Errors";
+
+/* History run result */
+"Failed" = "Failed";
+
 /* FeaturedLabel */
 "Featured" = "Featured";
 
 /* FeaturedItemsHeaderText */
 "Featured items" = "Featured items";
+
+/* History detail label */
+"Finished" = "Finished";
 
 /* managedsoftwareupdate message */
 "Finishing..." = "Finishing...";
@@ -187,14 +271,29 @@
 /* No help alert detail */
 "Help isn't available for Managed Software Center." = "Help isn't available for Managed Software Center.";
 
+/* History label */
+"History" = "History";
+
 /* Apple Software Updates Pending title */
 "Important Apple Updates" = "Important Apple Updates";
+
+/* History run result */
+"In progress" = "In progress";
 
 /* Sidebar Information label */
 "Information" = "Information";
 
 /* Install action text */
 "Install" = "Install";
+
+/* History run type */
+"Install at logout" = "Install at logout";
+
+/* History run type */
+"Install at startup" = "Install at startup";
+
+/* History item result */
+"Install failed" = "Install failed";
 
 /* Install now button title */
 "Install now" = "Install now";
@@ -219,6 +318,9 @@
 
 /* managedsoftwareupdate message */
 "Installing available Apple Software Updates..." = "Installing available Apple Software Updates...";
+
+/* History detail section title */
+"Items" = "Items";
 
 /* managedsoftwareupdate message */
 "Launching macOS installer..." = "Launching macOS installer...";
@@ -259,6 +361,9 @@
 /* Mandatory Updates Pending text */
 "Mandatory Updates Pending" = "Mandatory Updates Pending";
 
+/* History run type: user asked for a check */
+"Manual check" = "Manual check";
+
 /* Manual quit required label */
 "Manual quit required" = "Manual quit required";
 
@@ -274,11 +379,23 @@
 /* Low data More Info button title */
 "More Info" = "More Info";
 
+/* History detail label */
+"Munki version" = "Munki version";
+
 /* My Items label */
 "My Items" = "My Items";
 
 /* No managed updates message */
 "No additional pending updates" = "No additional pending updates";
+
+/* History: run changed nothing */
+"No changes" = "No changes";
+
+/* No History primary text */
+"No history is available." = "No history is available.";
+
+/* History detail: unfinished run changed nothing we know of */
+"No installs or removals were recorded." = "No installs or removals were recorded.";
 
 /* No Licenses Available display text */
 "No licenses available" = "No licenses available";
@@ -300,6 +417,9 @@
 
 /* managedsoftwareupdate message */
 "Nothing to remove." = "Nothing to remove.";
+
+/* History detail: run changed nothing */
+"Nothing was installed or removed." = "Nothing was installed or removed.";
 
 /* OK button title */
 "OK" = "OK";
@@ -331,6 +451,9 @@
 /* Password label */
 "Password:" = "Password:";
 
+/* History item result */
+"Pending" = "Pending";
+
 /* Pending Updates alert title */
 "Pending updates" = "Pending updates";
 
@@ -358,11 +481,17 @@
 /* Removal Error status text */
 "Removal Error" = "Removal Error";
 
+/* History item result */
+"Removal failed" = "Removal failed";
+
 /* Removal Requested status text */
 "Removal requested" = "Removal requested";
 
 /* Remove action text */
 "Remove" = "Remove";
+
+/* History item result */
+"Removed" = "Removed";
 
 /* Removing status text */
 "Removing" = "Removing";
@@ -384,6 +513,9 @@
 
 /* Restrict update notifications checkbox label */
 "Restrict update notifications to selected hours" = "Restrict update notifications to selected hours";
+
+/* History column title */
+"Result" = "Result";
 
 /* managedsoftwareupdate message */
 "Retrieving list of software for this machine..." = "Retrieving list of software for this machine...";
@@ -427,8 +559,14 @@
 /* Restart Required alert detail */
 "Software installed or removed requires a restart. You will have a chance to save open documents." = "Software installed or removed requires a restart. You will have a chance to save open documents.";
 
+/* No History secondary text */
+"Software update runs on this computer will be listed here." = "Software update runs on this computer will be listed here.";
+
 /* Pre Install Uninstall Upgrade Alert Detail */
 "Some conditions apply to this software. Please contact your administrator for more details" = "Some conditions apply to this software. Please contact your administrator for more details";
+
+/* History detail label */
+"Started" = "Started";
 
 /* managedsoftwareupdate message */
 "Starting Adobe installer..." = "Starting Adobe installer...";
@@ -450,6 +588,9 @@
 
 /* managedsoftwareupdate message */
 "System will restart and begin upgrade of macOS." = "System will restart and begin upgrade of macOS.";
+
+/* History detail: no events for this run */
+"The details of this run are no longer available." = "The details of this run are no longer available.";
 
 /* managedsoftwareupdate message */
 "The software was successfully installed." = "The software was successfully installed.";
@@ -496,6 +637,12 @@
 /* Download Anyway alert informative text */
 "This item was not downloaded because this Mac is on a low data connection." = "This item was not downloaded because this Mac is on a low data connection.";
 
+/* History detail note */
+"This run is still in progress." = "This run is still in progress.";
+
+/* History detail note */
+"This run stopped before it could finish." = "This run stopped before it could finish.";
+
 /* Pending days message */
 "This update has been pending for %@ days." = "This update has been pending for %@ days.";
 
@@ -522,6 +669,9 @@
 
 /* No Category name */
 "Uncategorized" = "Uncategorized";
+
+/* History: run has no usable date */
+"Unknown date" = "Unknown date";
 
 /* Update button title/action text */
 "Update" = "Update";
@@ -567,6 +717,9 @@
 
 /* managedsoftwareupdate message */
 "Waiting for network..." = "Waiting for network...";
+
+/* History detail section title */
+"Warnings" = "Warnings";
 
 /* Will Be Installed status text */
 "Will be installed" = "Will be installed";

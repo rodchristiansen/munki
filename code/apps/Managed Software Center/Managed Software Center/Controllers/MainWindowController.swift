@@ -177,6 +177,10 @@ class MainWindowController: NSWindowController {
              "icon": "UpdatesTemplate",
              "page": MunkiURL.updates.rawValue
             ],
+            ["title": "History",
+             "icon": "clock.arrow.circlepath",
+             "page": MunkiURL.history.rawValue
+            ],
         ]
     }
     
@@ -678,6 +682,10 @@ class MainWindowController: NSWindowController {
                 updateCategoriesPage()
             case "myitems":
                 updateMyItemsPage()
+            case "history":
+                updateHistoryPage()
+            case "historydetail":
+                load_page(filename)
             case "updates":
                 load_page("updates.html")
             default:
@@ -1097,6 +1105,13 @@ class MainWindowController: NSWindowController {
         // Modifies the DOM to avoid ugly browser refresh
         let myitems_rows = buildMyItemsRows()
         setInnerHTML(myitems_rows, elementID: "my_items_rows")
+    }
+    
+    func updateHistoryPage() {
+        // Update the "History" page with current data.
+        // Modifies the DOM to avoid ugly browser refresh
+        let history_rows = buildHistoryRows()
+        setInnerHTML(history_rows, elementID: "history_rows")
     }
     
     func updateCategoriesPage() {

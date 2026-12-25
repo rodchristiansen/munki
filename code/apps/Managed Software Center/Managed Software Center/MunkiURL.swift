@@ -14,6 +14,7 @@ enum MunkiURL: String {
     case categories = "munki://categories"
     case myItems = "munki://myitems"
     case updates = "munki://updates"
+    case history = "munki://history"
 }
 
 /// "Normalizes" several string formats into a standard munki:// URL
