@@ -160,7 +160,7 @@ class MainWindowController: NSWindowController {
             }
         }
         // default (standard) sidebar
-        return [
+        var standardItems: [[String: Any]] = [
             ["title": "Software",
              "icon": "AllItemsTemplate",
              "page": MunkiURL.software.rawValue
@@ -177,11 +177,16 @@ class MainWindowController: NSWindowController {
              "icon": "UpdatesTemplate",
              "page": MunkiURL.updates.rawValue
             ],
-            ["title": "History",
-             "icon": "clock.arrow.circlepath",
-             "page": MunkiURL.history.rawValue
-            ],
         ]
+        // History has nothing to show unless there are session reports
+        if historyIsAvailable(managedInstallDir: munkiPref("ManagedInstallDir") as? String ?? "") {
+            standardItems.append(
+                ["title": "History",
+                 "icon": "clock.arrow.circlepath",
+                 "page": MunkiURL.history.rawValue
+                ])
+        }
+        return standardItems
     }
     
     /// Given a set of language identifiers, return the preferred identifier based on the user's current preferred languages

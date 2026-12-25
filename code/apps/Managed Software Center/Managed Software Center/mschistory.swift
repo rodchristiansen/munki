@@ -253,8 +253,9 @@ func historyEvents(fromJSONLines data: Data) -> [HistoryEvent] {
 /// them in page names and to locate the directory of a run, so anything
 /// else is refused.
 func isValidHistorySessionID(_ sessionID: String) -> Bool {
+    // \A and \z, because $ would also match before a final line break
     return sessionID.range(
-        of: "^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}(_[0-9]+)?$",
+        of: "\\A[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}(_[0-9])?\\z",
         options: .regularExpression
     ) != nil
 }
@@ -267,6 +268,14 @@ func historySessionDirectory(forSession sessionID: String, logsDir: String) -> S
     let day = String(sessionID.prefix(10))
     let time = String(sessionID.dropFirst(11))
     return NSString.path(withComponents: [logsDir, day, time])
+}
+
+/// True if there are session reports we can read. Without them (an earlier
+/// version of the tools, or session logs turned off) there is no history
+/// to show.
+func historyIsAvailable(managedInstallDir: String) -> Bool {
+    let path = NSString.path(withComponents: [managedInstallDir, "reports", "sessions.json"])
+    return FileManager.default.isReadableFile(atPath: path)
 }
 
 /// Returns the recorded sessions, newest first. Empty if there are no
@@ -336,10 +345,8 @@ func historyItemResults(from events: [HistoryEvent]) -> [HistoryItemResult] {
         }
         var detail = ""
         if event.status == "failed" {
-            detail = event.message
-            if !event.error.isEmpty, !detail.contains(event.error) {
-                detail += detail.isEmpty ? event.error : " (\(event.error))"
-            }
+            // the message already says how it failed; the error only repeats it
+            detail = event.message.isEmpty ? event.error : event.message
         }
         let result = HistoryItemResult(
             name: event.packageName, version: event.packageVersion,
@@ -570,26 +577,34 @@ func historyDurationText(_ seconds: Int?) -> String {
 
 // MARK: - HTML
 
+/// Escapes text for use in a page. Everything in the session reports comes
+/// from pkginfo, scripts and log lines, so none of it is trusted: besides
+/// the characters that are special in HTML, "$" is escaped, so that a value
+/// can never be taken for one of the ${placeholders} of our templates.
+func historyEscape(_ text: String) -> String {
+    return escapeHTML(text).replacingOccurrences(of: "$", with: "&#36;")
+}
+
 /// Returns HTML for the rows of the History page
 func buildHistoryRowsHTML(_ sessions: [HistorySession]) -> String {
     if sessions.isEmpty {
         let template = getTemplate("no_results_template.html")
         let alert = BaseItem()
-        alert["primary_results_text"] = escapeHTML(MSCLocalizedString(
+        alert["primary_results_text"] = historyEscape(MSCLocalizedString(
             "No history is available.",
             comment: "No History primary text"))
-        alert["secondary_results_text"] = escapeHTML(MSCLocalizedString(
+        alert["secondary_results_text"] = historyEscape(MSCLocalizedString(
             "Software update runs on this computer will be listed here.",
             comment: "No History secondary text"))
         return template.substitute(alert)
     }
     let headerTemplate = getTemplate("history_header_template.html")
     let header = BaseItem()
-    header["date_label"] = escapeHTML(MSCLocalizedString("Date", comment: "History column title"))
-    header["run_type_label"] = escapeHTML(MSCLocalizedString("Type", comment: "History column title"))
-    header["result_label"] = escapeHTML(MSCLocalizedString("Result", comment: "History column title"))
-    header["changes_label"] = escapeHTML(MSCLocalizedString("Changes", comment: "History column title"))
-    header["duration_label"] = escapeHTML(MSCLocalizedString("Duration", comment: "History column title"))
+    header["date_label"] = historyEscape(MSCLocalizedString("Date", comment: "History column title"))
+    header["run_type_label"] = historyEscape(MSCLocalizedString("Type", comment: "History column title"))
+    header["result_label"] = historyEscape(MSCLocalizedString("Result", comment: "History column title"))
+    header["changes_label"] = historyEscape(MSCLocalizedString("Changes", comment: "History column title"))
+    header["duration_label"] = historyEscape(MSCLocalizedString("Duration", comment: "History column title"))
     var html = headerTemplate.substitute(header)
 
     let rowTemplate = getTemplate("history_item_template.html")
@@ -599,11 +614,11 @@ func buildHistoryRowsHTML(_ sessions: [HistorySession]) -> String {
         row["detail_link"] = isValidHistorySessionID(session.sessionId)
             ? "historydetail-\(session.sessionId).html" : "#"
         row["status_class"] = historyStatusClass(session.status)
-        row["date_text"] = escapeHTML(historyDateText(session.startTime))
-        row["run_type_text"] = escapeHTML(historyRunTypeText(session.runType))
-        row["status_text"] = escapeHTML(historyStatusText(session.status))
-        row["changes_text"] = escapeHTML(historyChangesText(session))
-        row["duration_text"] = escapeHTML(historyDurationText(session.durationSeconds))
+        row["date_text"] = historyEscape(historyDateText(session.startTime))
+        row["run_type_text"] = historyEscape(historyRunTypeText(session.runType))
+        row["status_text"] = historyEscape(historyStatusText(session.status))
+        row["changes_text"] = historyEscape(historyChangesText(session))
+        row["duration_text"] = historyEscape(historyDurationText(session.durationSeconds))
         html += rowTemplate.substitute(row)
     }
     return html
@@ -632,7 +647,7 @@ func buildHistoryFactsHTML(_ session: HistorySession) -> String {
                       munkiVersion))
     }
     return facts.map {
-        "<dt>\(escapeHTML($0.label))</dt><dd>\(escapeHTML($0.value))</dd>"
+        "<dt>\(historyEscape($0.label))</dt><dd>\(historyEscape($0.value))</dd>"
     }.joined(separator: "\n")
 }
 
@@ -644,11 +659,11 @@ private func buildHistoryDetailRowsHTML(
     var html = ""
     for entry in rows {
         let row = BaseItem()
-        row["name_text"] = escapeHTML(entry.name)
-        row["version_text"] = escapeHTML(entry.version)
+        row["name_text"] = historyEscape(entry.name)
+        row["version_text"] = historyEscape(entry.version)
         row["status_class"] = entry.statusClass
-        row["status_text"] = escapeHTML(entry.statusText)
-        row["message_text"] = escapeHTML(entry.message)
+        row["status_text"] = historyEscape(entry.statusText)
+        row["message_text"] = historyEscape(entry.message)
         row["hide_message"] = entry.message.isEmpty ? "hidden" : ""
         // a warning or error need not be about an item
         row["hide_line"] = entry.name.isEmpty && entry.statusText.isEmpty ? "hidden" : ""
@@ -678,11 +693,11 @@ func buildHistoryProblemRowsHTML(_ problems: [HistoryProblem]) -> String {
 /// Fills in the values for the detail page of a run
 func historyDetailPageValues(session: HistorySession, events: [HistoryEvent]) -> [String: String] {
     var page = [String: String]()
-    page["history_label"] = escapeHTML(MSCLocalizedString("History", comment: "History label"))
-    page["date_text"] = escapeHTML(historyDateText(session.startTime, dateStyle: .long, relative: false))
+    page["history_label"] = historyEscape(MSCLocalizedString("History", comment: "History label"))
+    page["date_text"] = historyEscape(historyDateText(session.startTime, dateStyle: .long, relative: false))
     page["status_class"] = historyStatusClass(session.status)
-    page["status_text"] = escapeHTML(historyStatusText(session.status))
-    page["changes_text"] = escapeHTML(historyChangesText(session))
+    page["status_text"] = historyEscape(historyStatusText(session.status))
+    page["changes_text"] = historyEscape(historyChangesText(session))
     page["facts"] = buildHistoryFactsHTML(session)
 
     // a note for runs that are not (yet) complete
@@ -697,11 +712,11 @@ func historyDetailPageValues(session: HistorySession, events: [HistoryEvent]) ->
             note += " (\(reason))"
         }
     }
-    page["note_text"] = escapeHTML(note)
+    page["note_text"] = historyEscape(note)
     page["hide_note"] = note.isEmpty ? "hidden" : ""
 
     let results = historyItemResults(from: events)
-    page["items_label"] = escapeHTML(MSCLocalizedString("Items", comment: "History detail section title"))
+    page["items_label"] = historyEscape(MSCLocalizedString("Items", comment: "History detail section title"))
     page["item_rows"] = buildHistoryItemRowsHTML(results)
     var noItemsText = ""
     if results.isEmpty {
@@ -719,14 +734,14 @@ func historyDetailPageValues(session: HistorySession, events: [HistoryEvent]) ->
                 comment: "History detail: run changed nothing")
         }
     }
-    page["no_items_text"] = escapeHTML(noItemsText)
+    page["no_items_text"] = historyEscape(noItemsText)
     page["hide_no_items"] = results.isEmpty ? "" : "hidden"
 
-    page["errors_label"] = escapeHTML(MSCLocalizedString("Errors", comment: "History detail section title"))
+    page["errors_label"] = historyEscape(MSCLocalizedString("Errors", comment: "History detail section title"))
     page["error_rows"] = buildHistoryProblemRowsHTML(session.errorItems)
     page["hide_errors"] = session.errorItems.isEmpty ? "hidden" : ""
 
-    page["warnings_label"] = escapeHTML(MSCLocalizedString("Warnings", comment: "History detail section title"))
+    page["warnings_label"] = historyEscape(MSCLocalizedString("Warnings", comment: "History detail section title"))
     page["warning_rows"] = buildHistoryProblemRowsHTML(session.warningItems)
     page["hide_warnings"] = session.warningItems.isEmpty ? "hidden" : ""
     return page
