@@ -70,7 +70,8 @@ struct InstallWindowTests {
         #expect(!window.contains(date(15, 5), calendar: calendar))
         // 24:00 to 00:00 is empty, the same as a start equal to the end
         #expect(InstallWindow(["start": "24:00", "end": "00:00"]) == nil)
-        #expect(InstallWindow(["start": "24:00", "end": "24:00"]) == nil)
+        // midnight to midnight is the whole day
+        #expect(InstallWindow(["start": "24:00", "end": "24:00"]) == InstallWindow(start: 0, end: 1440))
     }
 
     /// An end of 24:00 or 00:00 closes the window at midnight
