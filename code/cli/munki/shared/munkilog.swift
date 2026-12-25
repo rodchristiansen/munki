@@ -205,6 +205,7 @@ final class LogWriter {
 /// General logging function
 func munkiLog(_ message: String, logFile: String = "", logLevel: OSLogType = .default) {
     LogWriter.shared.log(message, logFile: logFile, logLevel: logLevel)
+    SessionLog.shared.mirror(message, logFile: logFile)
 }
 
 /// Rotate a log

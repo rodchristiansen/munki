@@ -186,6 +186,36 @@ func shouldDeferDownloadForLowData(
     }
 }
 
+/// Records in the session log whether an item was found to be installed,
+/// and what its pkginfo gave us to decide that with
+private func logStatusCheck(_ pkginfo: PlistDict, installedState: InstallationState) {
+    let name = pkginfo["name"] as? String ?? "<unknown>"
+    let version = pkginfo["version"] as? String ?? "<unknown>"
+    let detectionMethod = if pkginfo["installcheck_script"] is String || pkginfo["version_script"] is String {
+        "script"
+    } else if pkginfo["installs"] != nil {
+        "installs_array"
+    } else if pkginfo["receipts"] != nil {
+        "receipts"
+    } else {
+        "none"
+    }
+    let (status, reason, reasonCode) = switch installedState {
+    case .thisVersionNotInstalled:
+        ("pending", "\(name)-\(version) is not installed", "not_installed")
+    case .thisVersionInstalled:
+        ("installed", "\(name)-\(version) is installed", "version_match")
+    case .newerVersionInstalled:
+        ("installed", "A newer version of \(name) than \(version) is installed", "version_match")
+    }
+    SessionLog.shared.logStatusCheck(
+        name: name, version: version, status: status,
+        statusReason: reason, statusReasonCode: reasonCode,
+        detectionMethod: detectionMethod,
+        needsAction: installedState == .thisVersionNotInstalled
+    )
+}
+
 /// Processes a manifest item for install. Determines if it needs to be
 /// installed, and if so, if any items it is dependent on need to
 /// be installed first.  Installation detail is added to
@@ -201,6 +231,9 @@ func processInstall(
     isOptionalInstall: Bool = false,
     lowDataExempt: Bool = false
 ) async -> Bool {
+    SessionLog.shared.beginItem(name: (manifestItem as NSString).lastPathComponent)
+    defer { SessionLog.shared.endItem() }
+
     /// helper function
     func appendToProcessedManagedInstalls(_ item: PlistDict) {
         var managedInstalls = installInfo["managed_installs"] as? [PlistDict] ?? []
@@ -298,6 +331,7 @@ func processInstall(
 
     let name = pkginfo["name"] as? String ?? "<unknown>"
     let version = pkginfo["version"] as? String ?? "<unknown>"
+    SessionLog.shared.updateItem(version: version, displayName: pkginfo["display_name"] as? String)
 
     // get list of dependencies. 'requires' should be a list of strings, but
     // sometimes admins define it as just a single string. Account for both
@@ -348,6 +382,7 @@ func processInstall(
     processedItem["icon_name"] = pkginfo["icon_name"]
 
     let installedState = await installedState(pkginfo)
+    logStatusCheck(pkginfo, installedState: installedState)
     if installedState == .thisVersionNotInstalled {
         if !dependenciesMet {
             if someDepDeferredForLowData, !someDepFailedOtherwise {
@@ -1022,6 +1057,9 @@ func processRemoval(
     catalogList: [String],
     installInfo: inout PlistDict
 ) async -> Bool {
+    SessionLog.shared.beginItem(name: (manifestItem as NSString).lastPathComponent)
+    defer { SessionLog.shared.endItem() }
+
     func getReceiptsToRemove(_ item: PlistDict) async -> [String] {
         // Returns a list of (installed/present) receipts to remove for item
         if let name = item["name"] as? String {
