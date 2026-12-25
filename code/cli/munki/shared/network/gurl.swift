@@ -26,11 +26,35 @@ private func defaultLogger(_ message: String) {
 
 let GURL_XATTR = "com.googlecode.munki.downloadData"
 
+/// Returns true if headers restricted to https may be sent to url
+func urlAllowsHTTPSOnlyHeaders(_ url: URL?) -> Bool {
+    return url?.scheme?.lowercased() == "https"
+}
+
+/// Returns the headers that may be sent to url: all of them if url is https,
+/// otherwise all but those named in httpsOnly.
+/// Header names are compared case-insensitively.
+func headersAllowed(
+    _ headers: [String: String],
+    httpsOnly: Set<String>,
+    for url: URL?
+) -> [String: String] {
+    if httpsOnly.isEmpty || urlAllowsHTTPSOnlyHeaders(url) {
+        return headers
+    }
+    let restricted = Set(httpsOnly.map { $0.lowercased() })
+    return headers.filter { !restricted.contains($0.key.lowercased()) }
+}
+
 /// Some options used by Gurl
 struct GurlOptions {
     var url: String
     var destinationPath: String
     var additionalHeaders: [String: String]?
+    /// Names of headers in additionalHeaders that may only be sent over https.
+    /// They are left off a plain http request and removed from any redirect
+    /// to a URL that is not https.
+    var httpsOnlyHeaders: Set<String> = []
     var username: String?
     var password: String?
     var followRedirects: String = "none"
@@ -84,7 +108,13 @@ class Gurl: NSObject, URLSessionDelegate, URLSessionTaskDelegate, URLSessionData
             timeoutInterval: options.connectionTimeout
         )
         if let additionalHeaders = options.additionalHeaders {
-            for (header, value) in additionalHeaders {
+            let allowedHeaders = headersAllowed(
+                additionalHeaders, httpsOnly: options.httpsOnlyHeaders, for: url
+            )
+            if allowedHeaders.count != additionalHeaders.count {
+                options.log("Not sending https-only headers to \(url.host ?? options.url) over plain http")
+            }
+            for (header, value) in allowedHeaders {
                 request.setValue(value, forHTTPHeaderField: header)
             }
         }
@@ -367,6 +397,25 @@ class Gurl: NSObject, URLSessionDelegate, URLSessionTaskDelegate, URLSessionData
         completionHandler(.allow)
     }
 
+    /// URLSession carries the original request's headers over to a redirect.
+    /// Removes the https-only ones if the redirect target is not https.
+    func removingHTTPSOnlyHeaders(from request: URLRequest) -> URLRequest {
+        if options.httpsOnlyHeaders.isEmpty || urlAllowsHTTPSOnlyHeaders(request.url) {
+            return request
+        }
+        var newRequest = request
+        var removedHeaders = false
+        // URLRequest header field names are case-insensitive
+        for name in options.httpsOnlyHeaders where newRequest.value(forHTTPHeaderField: name) != nil {
+            newRequest.setValue(nil, forHTTPHeaderField: name)
+            removedHeaders = true
+        }
+        if removedHeaders {
+            options.log("Not sending https-only headers to \(request.url?.host ?? "") over plain http")
+        }
+        return newRequest
+    }
+
     /// URLSessionTaskDelegate method
     @objc func urlSession(
         _: URLSession,
@@ -382,8 +431,9 @@ class Gurl: NSObject, URLSessionDelegate, URLSessionTaskDelegate, URLSessionData
         }
         if options.followRedirects == "all" {
             options.log("Allowing redirect to \(newURL)")
-            // allow redirect
-            completionHandler(request)
+            // allow redirect, without any https-only headers if the
+            // new URL is not https
+            completionHandler(removingHTTPSOnlyHeaders(from: request))
             return
         } else if newURL.scheme == "https",
                   options.followRedirects == "all" || options.followRedirects == "https"

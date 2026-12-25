@@ -16,6 +16,7 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 
+import Foundation
 import Testing
 
 struct headerDictFromListTests {
@@ -46,5 +47,108 @@ struct headerDictFromListTests {
         let headers = ["Referer: https://foo.com"]
         let headerDict = headerDictFromList(headers)
         #expect(headerDict["Referer"] == "https://foo.com")
+    }
+}
+
+struct httpsOnlyHeaderTests {
+    let customHeaders = ["Authorization: Basic foobarbaz", "X-Custom: value"]
+
+    /// Names come from the custom header list; the default User-Agent is not included
+    @Test func namesExcludeUserAgent() async throws {
+        #expect(httpsOnlyHeaderNames(customHeaders) == ["Authorization", "X-Custom"])
+        #expect(httpsOnlyHeaderNames(["User-Agent: custom"]).isEmpty)
+        #expect(httpsOnlyHeaderNames(nil).isEmpty)
+    }
+
+    /// With no https-only headers defined, everything is sent over plain http
+    @Test func sendsAllHeadersOverHttpByDefault() async throws {
+        let headers = headerDictFromList(customHeaders)
+        let allowed = headersAllowed(
+            headers,
+            httpsOnly: [],
+            for: URL(string: "http://munki.example.com/repo/catalogs/all")
+        )
+        #expect(allowed == headers)
+    }
+
+    /// Everything is sent over https
+    @Test func sendsAllHeadersOverHttps() async throws {
+        let headers = headerDictFromList(customHeaders)
+        let allowed = headersAllowed(
+            headers,
+            httpsOnly: httpsOnlyHeaderNames(customHeaders),
+            for: URL(string: "https://munki.example.com/repo/catalogs/all")
+        )
+        #expect(allowed == headers)
+    }
+
+    /// Custom headers are withheld over plain http; User-Agent is still sent
+    @Test func withholdsCustomHeadersOverHttp() async throws {
+        let allowed = headersAllowed(
+            headerDictFromList(customHeaders),
+            httpsOnly: httpsOnlyHeaderNames(customHeaders),
+            for: URL(string: "http://munki.example.com/repo/catalogs/all")
+        )
+        #expect(allowed == ["User-Agent": DEFAULT_USER_AGENT])
+    }
+
+    /// A value middleware sets for an https-only header is withheld as well,
+    /// whatever case it uses for the name; headers it adds under other names are sent
+    @Test func withholdsMiddlewareValuesForCustomHeaderNamesOverHttp() async throws {
+        var headers = headerDictFromList(customHeaders)
+        headers["Authorization"] = nil
+        headers["authorization"] = "Bearer set-by-middleware"
+        headers["X-Middleware"] = "added-by-middleware"
+        let allowed = headersAllowed(
+            headers,
+            httpsOnly: httpsOnlyHeaderNames(customHeaders),
+            for: URL(string: "http://munki.example.com/repo/catalogs/all")
+        )
+        #expect(allowed == [
+            "User-Agent": DEFAULT_USER_AGENT,
+            "X-Middleware": "added-by-middleware",
+        ])
+    }
+
+    /// Scheme and header name matching are case-insensitive
+    @Test func matchingIsCaseInsensitive() async throws {
+        let allowed = headersAllowed(
+            ["authorization": "Basic foobarbaz"],
+            httpsOnly: ["Authorization"],
+            for: URL(string: "HTTP://munki.example.com/repo")
+        )
+        #expect(allowed.isEmpty)
+        #expect(urlAllowsHTTPSOnlyHeaders(URL(string: "HTTPS://munki.example.com/repo")))
+        #expect(!urlAllowsHTTPSOnlyHeaders(nil))
+    }
+
+    /// A redirect from https to http loses the https-only headers
+    @Test func removesHeadersOnRedirectToHttp() async throws {
+        let gurl = Gurl(options: GurlOptions(
+            url: "https://munki.example.com/repo/pkgs/foo.pkg",
+            destinationPath: "/tmp/foo.pkg",
+            httpsOnlyHeaders: ["Authorization"],
+            log: { _ in }
+        ))
+        var redirect = URLRequest(url: URL(string: "http://cache.example.com/repo/pkgs/foo.pkg")!)
+        redirect.setValue("Basic foobarbaz", forHTTPHeaderField: "Authorization")
+        redirect.setValue(DEFAULT_USER_AGENT, forHTTPHeaderField: "User-Agent")
+        let newRequest = gurl.removingHTTPSOnlyHeaders(from: redirect)
+        #expect(newRequest.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(newRequest.value(forHTTPHeaderField: "User-Agent") == DEFAULT_USER_AGENT)
+    }
+
+    /// A redirect to another https URL keeps them
+    @Test func keepsHeadersOnRedirectToHttps() async throws {
+        let gurl = Gurl(options: GurlOptions(
+            url: "https://munki.example.com/repo/pkgs/foo.pkg",
+            destinationPath: "/tmp/foo.pkg",
+            httpsOnlyHeaders: ["Authorization"],
+            log: { _ in }
+        ))
+        var redirect = URLRequest(url: URL(string: "https://cdn.example.com/repo/pkgs/foo.pkg")!)
+        redirect.setValue("Basic foobarbaz", forHTTPHeaderField: "Authorization")
+        let newRequest = gurl.removingHTTPSOnlyHeaders(from: redirect)
+        #expect(newRequest.value(forHTTPHeaderField: "Authorization") == "Basic foobarbaz")
     }
 }

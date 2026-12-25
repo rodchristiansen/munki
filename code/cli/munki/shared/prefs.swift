@@ -25,6 +25,7 @@ let DEFAULT_INSECURE_REPO_URL = "http://munki/repo"
 /// preference values only if they are not None/nil
 let DEFAULT_PREFS: [String: Any] = [
     // "AdditionalHttpHeaders": None,
+    "AdditionalHttpHeadersHttpsOnly": false,
     "AggressiveUpdateNotificationDays": 14,
     "AllowLowDataOverride": true,
     "AppleSoftwareUpdatesIncludeMajorOSUpdates": false,
@@ -81,6 +82,7 @@ let DEFAULT_PREFS: [String: Any] = [
 /// we need a list of keynames we will display for --show-config
 let CONFIG_KEY_NAMES = [
     "AdditionalHttpHeaders",
+    "AdditionalHttpHeadersHttpsOnly",
     "AggressiveUpdateNotificationDays",
     "AllowLowDataOverride",
     "AppleSoftwareUpdatesIncludeMajorOSUpdates",

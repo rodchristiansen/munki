@@ -155,6 +155,13 @@ func headerDictFromList(_ strList: [String]?) -> [String: String] {
     return headerDict
 }
 
+/// Returns the names of the headers in a list of strings in http header
+/// format. These are the admin-defined AdditionalHttpHeaders, which often
+/// contain credentials. The User-Agent header is not included.
+func httpsOnlyHeaderNames(_ strList: [String]?) -> Set<String> {
+    return Set(headerDictFromList(strList).keys.filter { $0.lowercased() != "user-agent" })
+}
+
 /// Singleton to avoid loading the middleware dylib for each request
 class MiddlewarePluginLoader {
     static let shared = MiddlewarePluginLoader()
@@ -222,6 +229,24 @@ func getURL(
     )
     request = runMiddleware(request)
 
+    // If AdditionalHttpHeadersHttpsOnly is true, the custom headers are sent
+    // only over https. They are restricted by name, and the scheme is that of
+    // the URL after middleware has run, so:
+    // - a value middleware sets for a header with one of those names is also
+    //   withheld over plain http. Such a header is as likely to be a
+    //   credential as the one it replaces, and we cannot tell a value
+    //   middleware replaced from one it passed through unchanged.
+    // - headers middleware adds under other names are always sent; middleware
+    //   sees the URL and can decide that for itself.
+    // - a request that starts as plain http and is redirected to https is not
+    //   given the headers back, since URLSession builds the redirected
+    //   request from the one that was sent.
+    let httpsOnlyHeaders: Set<String> = if boolPref("AdditionalHttpHeadersHttpsOnly") ?? false {
+        httpsOnlyHeaderNames(customHeaders)
+    } else {
+        []
+    }
+
     var cacheData: [String: String]?
     if onlyIfNewer, pathExists(destinationPath) {
         // create a temporary Gurl object so we can extract the
@@ -238,6 +263,7 @@ func getURL(
         url: request.url,
         destinationPath: tempDownloadPath,
         additionalHeaders: request.headers,
+        httpsOnlyHeaders: httpsOnlyHeaders,
         followRedirects: followRedirects,
         ignoreSystemProxy: ignoreSystemProxy,
         canResume: resume,
@@ -647,6 +673,8 @@ func getResourceIfChangedAtomically(
 ///   <string>Key-With-Optional-Dashes: Foo Value</string>
 ///   <string>another-custom-header: bar value</string>
 /// </array>
+/// If AdditionalHttpHeadersHttpsOnly is true, these headers are sent only
+/// over https, so any credentials in them are never sent over plain http.
 func fetchMunkiResourceByURL(
     _ url: String,
     destinationPath: String,
