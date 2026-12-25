@@ -82,7 +82,7 @@ struct MSUConfigOptions: ParsableArguments {
 
     @Option(name: .long,
             help: ArgumentHelp("Clear the install-loop pause for an item (or 'all') and exit.", valueName: "name"))
-    var clearLoop: String = ""
+    var clearLoop: String?
 }
 
 struct MSUOtherOptions: ParsableArguments {

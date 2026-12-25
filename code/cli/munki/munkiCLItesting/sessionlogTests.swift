@@ -56,7 +56,7 @@ private struct TestRoot {
     ) throws -> String {
         let dir = "\(logsDir)/\(id.prefix(10))/\(id.dropFirst(11))"
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        var environment = [String: JSONValue]()
+        var environment = [String: SessionJSONValue]()
         if let processID {
             environment["process_id"] = .int(processID)
         }
@@ -499,5 +499,223 @@ struct AbandonedSessionTests {
         let sessions = try #require(try root.json("reports/sessions.json") as? [[String: Any]])
         #expect(sessions.contains { $0["session_id"] as? String == abandonedID && $0["status"] as? String == "aborted" })
         inProgress.end()
+    }
+}
+
+struct SessionLogRobustnessTests {
+    @Test func sessionLogsCanBeTurnedOff() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        let filemanager = FileManager.default
+        try filemanager.createDirectory(atPath: "\(root.logsDir)/2001-01-01/0900", withIntermediateDirectories: true)
+        let log = SessionLog(baseDir: root.path)
+        #expect(log.start(runType: "auto", enabled: false) == "")
+        #expect(!log.isActive)
+        log.mirror("a line", logFile: "")
+        log.recordProblem(isError: false, message: "a warning")
+        log.end(report: ["ManagedInstalls": [["name": "Firefox", "installed": true]]])
+        // expired sessions are still removed, and nothing is created
+        #expect(try filemanager.contentsOfDirectory(atPath: root.path) == ["Logs"])
+        #expect(try filemanager.contentsOfDirectory(atPath: root.logsDir).isEmpty)
+    }
+
+    @Test func sessionIsNotStartedWhenItsDirectoryCannotBeCreated() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        // a file where the Logs directory should be
+        FileManager.default.createFile(atPath: root.logsDir, contents: nil)
+        let log = SessionLog(baseDir: root.path)
+        #expect(log.start(runType: "auto") == "")
+        #expect(!log.isActive)
+        log.mirror("a line", logFile: "")
+        log.recordProblem(isError: true, message: "an error")
+        log.logInstallStarted(name: "Foo", version: "1.0", message: "Installing Foo")
+        log.end()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["Logs"])
+    }
+
+    @Test func aRunWithManyProblemsDoesNotRewriteSessionJSONForEachOne() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        let log = SessionLog(baseDir: root.path)
+        log.start(runType: "auto")
+        let relativeDir = String(log.sessionDir.dropFirst(root.path.count + 1))
+        let started = Date()
+        let count = 2000
+        for index in 1 ... count {
+            log.recordProblem(isError: index % 2 == 0, message: "problem \(index)")
+        }
+        let seconds = Int(Date().timeIntervalSince(started).rounded(.up))
+        // one write at the start, one for each of the first problems, then one a second at most
+        #expect(log.recordWriteCount <= 1 + SessionLog.problemsWrittenImmediately + seconds + 1)
+        // the first problems are on disk straight away
+        let unfinished = try #require(SessionLog.readSessionRecord(in: log.sessionDir))
+        #expect(unfinished.warningItems.count + unfinished.errorItems.count >= SessionLog.problemsWrittenImmediately)
+        // every problem is an event as it happens
+        #expect(try root.lines("\(relativeDir)/events.jsonl").count == count)
+        log.end()
+        let session = try #require(SessionLog.readSessionRecord(in: log.sessionDir))
+        #expect(session.warningItems.count == count / 2)
+        #expect(session.errorItems.count == count / 2)
+        #expect(session.summary.warnings == count / 2)
+        #expect(session.status == "partial_failure")
+    }
+
+    @Test func linesLoggedAfterTheSessionEndsStillReachTheRunLog() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        let log = SessionLog(baseDir: root.path)
+        log.start(runType: "auto")
+        let relativeDir = String(log.sessionDir.dropFirst(root.path.count + 1))
+        log.end()
+        log.mirror("Running postflight", logFile: "")
+        log.mirror("### Ending managedsoftwareupdate run ###", logFile: "")
+        // but nothing more is recorded in the session itself
+        log.recordProblem(isError: true, message: "too late")
+        for path in ["\(relativeDir)/run.log", "reports/run.log"] {
+            let lines = try root.lines(path)
+            #expect(lines.suffix(2).map { String($0.dropFirst(22)) } == [
+                "Running postflight", "### Ending managedsoftwareupdate run ###",
+            ])
+            #expect(lines.contains { $0.contains("Session ended: completed") })
+        }
+        #expect(SessionLog.readSessionRecord(in: log.sessionDir)?.errorItems.isEmpty == true)
+        #expect(try root.lines("\(relativeDir)/events.jsonl").isEmpty)
+    }
+
+    @Test func interruptedRunIsClosedAsAborted() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        let log = SessionLog(baseDir: root.path)
+        log.start(runType: "auto")
+        log.abandon(reason: "Run interrupted by SIGTERM", interrupted: true)
+        #expect(!log.isActive)
+        let session = try #require(SessionLog.readSessionRecord(in: log.sessionDir))
+        #expect(session.status == "aborted")
+        #expect(session.endTime != nil)
+        #expect(session.environment["aborted_reason"] == .string("Run interrupted by SIGTERM"))
+        let sessions = try #require(try root.json("reports/sessions.json") as? [[String: Any]])
+        #expect(sessions.first?["status"] as? String == "aborted")
+        // and the next run has nothing to close
+        #expect(SessionLog.closeAbandonedSessions(in: root.logsDir, detectedBy: "x") { _, _ in false }.isEmpty)
+    }
+
+    @Test func pruneRemovesNothingButSessionDirectories() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        let filemanager = FileManager.default
+        let logs = root.logsDir
+        // an expired day holding a session and something that is not ours
+        try filemanager.createDirectory(atPath: "\(logs)/2001-01-01/0900", withIntermediateDirectories: true)
+        try filemanager.createDirectory(atPath: "\(logs)/2001-01-01/notes", withIntermediateDirectories: true)
+        filemanager.createFile(atPath: "\(logs)/2001-01-01/readme.txt", contents: nil)
+        // a file with the name of an expired day
+        filemanager.createFile(atPath: "\(logs)/2001-01-02", contents: nil)
+        // links to a directory elsewhere, named as an expired day and as a session
+        let outside = "\(root.path)/outside"
+        try filemanager.createDirectory(atPath: "\(outside)/0900", withIntermediateDirectories: true)
+        filemanager.createFile(atPath: "\(outside)/0900/session.json", contents: nil)
+        try filemanager.createSymbolicLink(atPath: "\(logs)/2001-01-03", withDestinationPath: outside)
+        try filemanager.createDirectory(atPath: "\(logs)/2001-01-04", withIntermediateDirectories: true)
+        try filemanager.createSymbolicLink(atPath: "\(logs)/2001-01-04/0900", withDestinationPath: "\(outside)/0900")
+        // names that only resemble a day
+        try filemanager.createDirectory(atPath: "\(logs)/2001-02-30/0900", withIntermediateDirectories: true)
+        try filemanager.createDirectory(atPath: "\(logs)/2001-01-01.old/0900", withIntermediateDirectories: true)
+
+        SessionLog.pruneOldSessions(in: logs, olderThanDays: 30)
+        #expect(!filemanager.fileExists(atPath: "\(logs)/2001-01-01/0900"))
+        #expect(filemanager.fileExists(atPath: "\(logs)/2001-01-01/notes"))
+        #expect(filemanager.fileExists(atPath: "\(logs)/2001-01-01/readme.txt"))
+        #expect(filemanager.fileExists(atPath: "\(logs)/2001-01-02"))
+        #expect(filemanager.fileExists(atPath: "\(outside)/0900/session.json"))
+        #expect((try? filemanager.destinationOfSymbolicLink(atPath: "\(logs)/2001-01-03")) == outside)
+        #expect((try? filemanager.destinationOfSymbolicLink(atPath: "\(logs)/2001-01-04/0900")) == "\(outside)/0900")
+        #expect(filemanager.fileExists(atPath: "\(logs)/2001-02-30/0900"))
+        #expect(filemanager.fileExists(atPath: "\(logs)/2001-01-01.old/0900"))
+        // and sessions are not read through links either
+        #expect(SessionLog.allSessionDirs(logsDir: logs).isEmpty)
+    }
+
+    @Test func dayDirectoryNamesAreStrict() {
+        #expect(SessionLog.isDayDirectory("2024-02-29"))
+        #expect(!SessionLog.isDayDirectory("2026-02-30"))
+        #expect(!SessionLog.isDayDirectory("2026-13-01"))
+        #expect(!SessionLog.isDayDirectory("2026/08/29"))
+        #expect(!SessionLog.isDayDirectory("2026-08-2x"))
+        #expect(!SessionLog.isDayDirectory("\u{FF12}026-08-29"))
+        #expect(!SessionLog.isDayDirectory("2026-08-29 "))
+        #expect(!SessionLog.isTimeDirectory("\u{FF11}403"))
+        #expect(!SessionLog.isTimeDirectory("1403_\u{FF12}"))
+    }
+
+    @Test func noSessionIsStartedOnceTheMinuteIsFull() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        var ids = Set<String>()
+        var refused = 0
+        // enough runs to fill a minute, even if the minute changes on the way
+        for _ in 1 ... 19 {
+            let log = SessionLog(baseDir: root.path)
+            let id = log.start(runType: "auto")
+            if id.isEmpty {
+                refused += 1
+                #expect(!log.isActive)
+            } else {
+                #expect(ids.insert(id).inserted)
+            }
+            log.end()
+        }
+        #expect(refused >= 1)
+        #expect(SessionLog.allSessionDirs(logsDir: root.logsDir).count == ids.count)
+    }
+
+    @Test func mergeItemsKeepsItemsTheRunDidNotTouch() {
+        func item(_ name: String, _ status: String) -> SessionItemRecord {
+            SessionItemRecord(
+                id: name.lowercased(), itemName: name, displayName: nil, itemType: "managed_installs",
+                currentStatus: status, latestVersion: "1.0", installedVersion: nil, lastSeenInSession: "",
+                lastAttemptTime: "", lastAttemptStatus: status, lastUpdate: "", failureCount: 0,
+                warningCount: 0, lastError: "", lastWarning: nil, actionPerformed: nil
+            )
+        }
+        let earlier = [item("Firefox", "Installed"), item("Slack", "Pending"), item("Zoom", "Installed")]
+        let merged = SessionLog.mergeItems([item("Slack", "Installed"), item("Xcode", "Error")], into: earlier)
+        #expect(merged.map(\.itemName) == ["Firefox", "Slack", "Zoom", "Xcode"])
+        #expect(merged.map(\.currentStatus) == ["Installed", "Installed", "Installed", "Error"])
+        #expect(SessionLog.mergeItems([], into: earlier).map(\.itemName) == ["Firefox", "Slack", "Zoom"])
+    }
+
+    @Test func installOnlyRunKeepsTheItemsOfTheLastCheck() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        let check = SessionLog(baseDir: root.path)
+        check.start(runType: "auto")
+        check.end(report: [
+            "ManagedInstalls": [
+                ["name": "Firefox", "installed": true, "installed_version": "120.0"],
+                ["name": "Slack", "installed": false, "version_to_install": "4.0"],
+            ],
+            "ItemsToInstall": [["name": "Slack", "version_to_install": "4.0"]],
+        ])
+        #expect(try #require(try root.json("reports/items.json") as? [[String: Any]]).count == 2)
+
+        // an install-only run has no ManagedInstalls in its report
+        let install = SessionLog(baseDir: root.path)
+        install.start(runType: "installwithnologout")
+        install.end(report: [
+            "ItemsToInstall": [["name": "Slack", "version_to_install": "4.0"]],
+            "InstallResults": [["name": "Slack", "version": "4.0", "status": 0]],
+        ])
+        let items = try #require(try root.json("reports/items.json") as? [[String: Any]])
+        #expect(items.map { $0["item_name"] as? String } == ["Firefox", "Slack"])
+        #expect(items.map { $0["current_status"] as? String } == ["Installed", "Installed"])
+        #expect(items[1]["last_seen_in_session"] as? String == install.sessionId)
+
+        // a run that checks again replaces the list
+        let recheck = SessionLog(baseDir: root.path)
+        recheck.start(runType: "auto")
+        recheck.end(report: ["ManagedInstalls": [["name": "Slack", "installed": true, "installed_version": "4.0"]]])
+        let rechecked = try #require(try root.json("reports/items.json") as? [[String: Any]])
+        #expect(rechecked.map { $0["item_name"] as? String } == ["Slack"])
     }
 }

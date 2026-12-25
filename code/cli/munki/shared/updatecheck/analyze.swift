@@ -397,6 +397,9 @@ func processInstall(
         // they are never held.
         let loopGuard = LoopGuard.shared
         if !loopGuard.disabled {
+            // set when the guard is holding the item: the InstallInfo key
+            // that marks it and the reason, shown as its note
+            var hold: (key: String, reason: String)?
             if LoopGuard.isExempt(pkginfo) {
                 // a pause from before the item was marked no longer applies
                 if loopGuard.noteConverged(name: name) {
@@ -413,40 +416,73 @@ func processInstall(
                         detectionMethod: DetectionMethod.none,
                         installedVersion: status.installedVersion
                     )
-                    // The item stays on the report, marked installed so
-                    // nothing is attempted, with the reason as its note.
-                    processedItem["installed"] = true
-                    processedItem["restart_deferred"] = true
-                    processedItem["note"] = restart.reason
-                    appendToProcessedManagedInstalls(processedItem)
-                    return true
-                }
-                let loop = loopGuard.shouldSuppress(
-                    name: name, version: version, catalogFingerprint: fingerprint, trigger: status.trigger
-                )
-                if loop.suppress {
-                    display.warning(loop.reason)
-                    if let cause = loopGuard.suppressionCause(name: name) {
-                        display.warning(cause)
-                    }
-                    SessionLog.shared.logStatusCheck(
-                        name: name, version: version, status: "suppressed",
-                        statusReason: loop.reason, statusReasonCode: "loop_suppressed",
-                        detectionMethod: DetectionMethod.none,
-                        installedVersion: status.installedVersion
+                    hold = ("restart_deferred", restart.reason)
+                } else {
+                    let loop = loopGuard.shouldSuppress(
+                        name: name, version: version, catalogFingerprint: fingerprint, trigger: status.trigger
                     )
-                    // The item stays on the report, marked installed so
-                    // nothing is attempted, with the reason as its note.
-                    processedItem["installed"] = true
-                    processedItem["loop_suppressed"] = true
-                    processedItem["note"] = loop.reason
-                    appendToProcessedManagedInstalls(processedItem)
-                    return true
+                    if loop.suppress {
+                        display.warning(loop.reason)
+                        if let cause = loopGuard.suppressionCause(name: name) {
+                            display.warning(cause)
+                        }
+                        SessionLog.shared.logStatusCheck(
+                            name: name, version: version, status: "suppressed",
+                            statusReason: loop.reason, statusReasonCode: "loop_suppressed",
+                            detectionMethod: DetectionMethod.none,
+                            installedVersion: status.installedVersion
+                        )
+                        hold = ("loop_suppressed", loop.reason)
+                    } else if loop.reason.hasPrefix("Auto-cleared") {
+                        display.info("Loop suppression for \(name) cleared: \(loop.reason)")
+                    }
                 }
-                if loop.reason.hasPrefix("Auto-cleared") {
-                    display.info("Loop suppression for \(name) cleared: \(loop.reason)")
+                if hold == nil {
+                    processedItem["loop_catalog_fingerprint"] = fingerprint
                 }
-                processedItem["loop_catalog_fingerprint"] = fingerprint
+            }
+            if let hold {
+                // A held item has been installed successfully and only reads
+                // as needing another install. It stays on the report, marked
+                // installed so nothing is attempted, with the reason as its
+                // note; its update_for items are still wanted.
+                processedItem["installed"] = true
+                processedItem[hold.key] = true
+                processedItem["note"] = hold.reason
+                appendToProcessedManagedInstalls(processedItem)
+                var updateList = [String]()
+                if !includedVersion.isEmpty {
+                    updateList = lookForUpdatesForName(
+                        manifestItemNameWithoutVersion,
+                        version: includedVersion,
+                        catalogList: catalogList
+                    )
+                } else {
+                    updateList = lookForUpdatesFor(
+                        manifestItemNameWithoutVersion,
+                        catalogList: catalogList
+                    )
+                    updateList += lookForUpdatesForName(
+                        manifestItemNameWithoutVersion,
+                        version: version,
+                        catalogList: catalogList
+                    )
+                }
+                for updateItem in updateList {
+                    _ = await processInstall(
+                        updateItem,
+                        catalogList: catalogList,
+                        installInfo: &installInfo
+                    )
+                }
+                // processed, so a second mention of it in this run is not
+                // checked and reported again
+                if !isManagedUpdate {
+                    var processedInstalls = installInfo["processed_installs"] as? [String] ?? []
+                    processedInstalls.append(manifestItemNameWithoutVersion)
+                    installInfo["processed_installs"] = processedInstalls
+                }
+                return true
             }
             // carried on the InstallInfo item so the install phase can record
             // the attempt and re-run the status check after the install

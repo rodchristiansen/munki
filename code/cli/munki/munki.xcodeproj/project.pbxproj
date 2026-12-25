@@ -64,9 +64,6 @@
 		47D0BD3AEEC07B2DE415651E /* loopguard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BB758E9F08483AFC2FBF8B /* loopguard.swift */; };
 		9D2E6693AF5E8027F51642D8 /* loopguard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BB758E9F08483AFC2FBF8B /* loopguard.swift */; };
 		059AD4D727203A556D917B11 /* loopguard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BB758E9F08483AFC2FBF8B /* loopguard.swift */; };
-		3F29C723B84AECA27CE0D750 /* loopguard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BB758E9F08483AFC2FBF8B /* loopguard.swift */; };
-		A057C91EBB48B224B7B11261 /* loopguard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BB758E9F08483AFC2FBF8B /* loopguard.swift */; };
-		10C83EB2C79E8FCFB23BD652 /* loopguard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BB758E9F08483AFC2FBF8B /* loopguard.swift */; };
 		C008A0562D25B21A0073ADBA /* stderrout.swift in Sources */ = {isa = PBXBuildFile; fileRef = C008A0552D25B20E0073ADBA /* stderrout.swift */; };
 		C008A0572D25B21A0073ADBA /* stderrout.swift in Sources */ = {isa = PBXBuildFile; fileRef = C008A0552D25B20E0073ADBA /* stderrout.swift */; };
 		C008A0582D25B21A0073ADBA /* stderrout.swift in Sources */ = {isa = PBXBuildFile; fileRef = C008A0552D25B20E0073ADBA /* stderrout.swift */; };
@@ -2230,7 +2227,6 @@
 				C030A9ED2C424222007F0B34 /* osutils.swift in Sources */,
 				C058EEE32DCA8D8D002775E0 /* munkilog.swift in Sources */,
 				534A4AE698A4357C0CD2DE30 /* sessionlog.swift in Sources */,
-				A057C91EBB48B224B7B11261 /* loopguard.swift in Sources */,
 				C030A9E72C424171007F0B34 /* munkihash.swift in Sources */,
 				C008A0562D25B21A0073ADBA /* stderrout.swift in Sources */,
 				C030A9E02C424140007F0B34 /* FileRepo.swift in Sources */,
@@ -2697,7 +2693,6 @@
 				C0D00FAB2C4581800021DA9C /* repoutils.swift in Sources */,
 				C01364412C2DCA5C008DB215 /* admincommon.swift in Sources */,
 				C013643D2C2DC529008DB215 /* makecatalogslib.swift in Sources */,
-				3F29C723B84AECA27CE0D750 /* loopguard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2757,7 +2752,6 @@
 				C03EC5BF2CFA372F00D2F1CA /* repoclean.swift in Sources */,
 				C0BF62DE2CEC077F0030885D /* errors.swift in Sources */,
 				C087AC2E2CFFC81B00DC3D59 /* makecatalogslib.swift in Sources */,
-				10C83EB2C79E8FCFB23BD652 /* loopguard.swift in Sources */,
 				C087AC2F2CFFCCB600DC3D59 /* munkihash.swift in Sources */,
 				C008A0602D2850E90073ADBA /* stderrout.swift in Sources */,
 				C0BF62E92CEC11CB0030885D /* prefs.swift in Sources */,

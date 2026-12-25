@@ -389,7 +389,10 @@ func installWithInstallInfo(
             "unattended": onlyUnattended,
         ]
         Report.shared.add(dict: installResult, to: "InstallResults")
-        await LoopGuard.shared.noteInstall(item: item, name: itemName, version: versionToInstall, success: retcode == 0)
+        await LoopGuard.shared.noteInstall(
+            item: item, name: itemName, version: versionToInstall,
+            success: retcode == 0, restartNeeded: restartNeededForThisItem
+        )
 
         // check to see if this installer item is needed by any additional
         // items in installinfo

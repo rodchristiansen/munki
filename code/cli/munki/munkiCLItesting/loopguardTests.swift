@@ -110,7 +110,7 @@ final class LoopGuardTests {
         attempts(g, count: 3, trigger: trigger)
         let result = g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1", trigger: trigger)
         #expect(result.suppress)
-        #expect(result.reason.hasPrefix("Looping install detected: Foo v1.1 — 3 installs within 2 hours; paused for 11h"))
+        #expect(result.reason.hasPrefix("Looping install detected: Foo v1.1: 3 installs within 2 hours; paused for 11h"))
         #expect(!result.reason.contains("Needs install because"))
         let until = g.packageState(name: "foo")?.suppressedUntil
         #expect(until != nil)
@@ -229,9 +229,8 @@ final class LoopGuardTests {
         try FileManager.default.createDirectory(atPath: "\(root)/reports", withIntermediateDirectories: true)
         try Data(legacy.utf8).write(to: URL(fileURLWithPath: "\(root)/reports/state.json"))
         let g = makeGuard(root)
-        let state = try #require(g.packageState(name: "CleanScripts"))
-        #expect(state.attemptCount == 0)
-        #expect(state.sessionCount == 0)
+        // nothing in the entry is worth keeping, so it is dropped
+        #expect(g.packageState(name: "CleanScripts") == nil)
         g.setCurrentSession(id: "after-upgrade")
         g.recordAttempt(name: "CleanScripts", version: "1.0", success: true, catalogFingerprint: "fp1")
         #expect(g.shouldSuppress(name: "CleanScripts", version: "1.0", catalogFingerprint: "fp1").suppress == false)
@@ -346,7 +345,7 @@ final class LoopGuardTests {
 
         attempts(g, count: 3)
         let versionChange = g.shouldSuppress(name: "Foo", version: "1.2", catalogFingerprint: "fp3")
-        #expect(versionChange.reason == "Auto-cleared: catalog changed (version 1.1 → 1.2)")
+        #expect(versionChange.reason == "Auto-cleared: catalog changed (version 1.1 -> 1.2)")
         attempts(g, name: "Bar", count: 3)
         let noFingerprint = g.shouldSuppress(name: "Bar", version: "2.0")
         #expect(noFingerprint.reason == "Auto-cleared: catalog version changed from 1.1 to 2.0")
@@ -373,7 +372,7 @@ final class LoopGuardTests {
         defer { try? FileManager.default.removeItem(atPath: root) }
         let g = makeGuard(root)
         attempts(g, count: 1)
-        #expect(g.suppressionCause(name: "Foo") == "Needs install because the cause was not recorded yet — it is captured on the next check")
+        #expect(g.suppressionCause(name: "Foo") == "Needs install because the cause was not recorded yet; it is captured on the next check")
         #expect(g.suppressionCause(name: "Unknown") == nil)
     }
 
@@ -382,8 +381,9 @@ final class LoopGuardTests {
         let t = InstallTrigger.from(reasonCode: "c", detectionMethod: nil, detail: "a\n\n  b\t c " + long)!
         #expect(t.detectionMethod == "none")
         #expect(t.detail.hasPrefix("a b c x x"))
-        #expect(t.detail.count <= InstallTrigger.maxDetailLength + 1)
-        #expect(t.detail.hasSuffix("…"))
+        #expect(t.detail.count <= InstallTrigger.maxDetailLength + 3)
+        #expect(t.detail.hasSuffix("..."))
+        #expect(t.detail.allSatisfy(\.isASCII))
         #expect(InstallTrigger.from(reasonCode: "", detectionMethod: "x", detail: "  ") == nil)
     }
 
@@ -395,7 +395,7 @@ final class LoopGuardTests {
         #expect(reason == "installcheck still reported action needed immediately after a successful install")
         let replay = g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1")
         #expect(replay.suppress)
-        #expect(replay.reason == "Looping install detected: Foo v1.1 — installcheck still reported action needed immediately after a successful install; paused for 1d 0h")
+        #expect(replay.reason == "Looping install detected: Foo v1.1: installcheck still reported action needed immediately after a successful install; paused for 1d 0h")
         let reload = makeGuard(root)
         #expect(reload.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").suppress)
         let cleared = reload.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp2")
@@ -411,7 +411,7 @@ final class LoopGuardTests {
         g.recordPendingRestart(name: "Foo", version: "1.1", catalogFingerprint: "fp1")
         let deferred = g.shouldDeferForRestart(name: "Foo", catalogFingerprint: "fp1")
         #expect(deferred.defer)
-        #expect(deferred.reason == "Pending restart: Foo v1.1 installed successfully and is finalized by a reboot — reinstall deferred until the machine restarts")
+        #expect(deferred.reason == "Pending restart: Foo v1.1 installed successfully and is finalized by a restart; reinstall deferred until the machine restarts")
         clock(g).boot = clock(g).now.addingTimeInterval(600)
         clock(g).now = clock(g).now.addingTimeInterval(900)
         #expect(g.shouldDeferForRestart(name: "Foo", catalogFingerprint: "fp1").defer == false)
@@ -436,7 +436,7 @@ final class LoopGuardTests {
         #expect(LoopGuard.catalogFingerprint(for: pkginfo) != LoopGuard.catalogFingerprint(for: changed))
         let stamped: PlistDict = ["name": "Foo", "loop_fingerprint": "abc"]
         #expect(LoopGuard.catalogFingerprint(for: stamped) == LoopGuard.computeFingerprint("abc|\(LoopGuard.clientVersion)"))
-        // a makecatalogs stamp and a client's own computation agree
+        // a stamp written by a repo tool and a client's own computation agree
         var stampedCopy = pkginfo
         stampedCopy["loop_fingerprint"] = LoopGuard.canonicalFingerprint(for: pkginfo)
         #expect(LoopGuard.catalogFingerprint(for: stampedCopy) == LoopGuard.catalogFingerprint(for: pkginfo))
@@ -539,7 +539,7 @@ final class LoopGuardTests {
     @Test func itemsJSONCarriesLoopSuppression() {
         let item = LoopSuppressedReportItem(
             packageName: "Foo", version: "1.1",
-            reason: "Looping install detected: Foo v1.1 — 3 installs within 2 hours; paused for 11h 59m",
+            reason: "Looping install detected: Foo v1.1: 3 installs within 2 hours; paused for 11h 59m",
             cause: "Needs install because installs[0] application /Applications/Foo.app: not present [file_missing]",
             trigger: nil, triggerSummary: nil, suppressedUntil: Date(), pendingRestart: false,
             suppressionCycles: 0, attemptCount: 3, sessionCount: 3, clearCommand: "managedsoftwareupdate --clear-loop Foo"
@@ -714,15 +714,93 @@ final class LoopGuardTests {
         #expect(g.suppressedReport().isEmpty)
     }
 
-    @Test func failedInstallIsCountedButNotRechecked() async {
+    @Test func failedInstallsAreNeverCountedOrPaused() async {
         let root = makeTempRoot()
         defer { try? FileManager.default.removeItem(atPath: root) }
         let g = makeGuard(root)
         let item = installInfoItem(name: "Foo", checkPath: "\(root)/never-installed")
-        await g.noteInstall(item: item, name: "Foo", version: "1.1", success: false)
-        #expect(g.packageState(name: "Foo")?.attemptCount == 1)
+        // an install that fails on every hourly run is retried, not held
+        for i in 0 ..< 9 {
+            g.setCurrentSession(id: "run-\(i)")
+            await g.noteInstall(item: item, name: "Foo", version: "1.1", success: false)
+            clock(g).now = clock(g).now.addingTimeInterval(3600)
+            #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").suppress == false)
+        }
+        #expect(g.packageState(name: "Foo") == nil)
+        #expect(g.suppressedReport().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: "\(root)/reports/state.json"))
+        // a failure between successes is noted but adds nothing to the count
+        attempts(g, count: 2)
+        g.recordAttempt(name: "Foo", version: "1.1", success: false, catalogFingerprint: "fp1")
+        #expect(g.packageState(name: "Foo")?.attemptCount == 2)
         #expect(g.packageState(name: "Foo")?.lastSuccess == false)
+        #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").suppress == false)
+    }
+
+    @Test func failedInstallsInHistoryAreNotCounted() throws {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let fm = FileManager.default
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var results = [PlistDict]()
+        for i in 0 ..< 4 {
+            let start = base.addingTimeInterval(TimeInterval(i * 600))
+            let sessionId = LoopGuard.sessionId(for: start)
+            let dir = "\(root)/Logs/\(sessionId.prefix(10))/\(sessionId.suffix(4))"
+            try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let line = #"{"event_type":"install","action":"install","status":"failed","package_name":"Foo","package_version":"1.1","timestamp":"\#(iso.string(from: start))","session_id":"\#(sessionId)"}"#
+            try line.write(toFile: "\(dir)/events.jsonl", atomically: true, encoding: .utf8)
+            results.append(["name": "Bar", "version": "2.0", "status": 1, "time": start])
+        }
+        try fm.createDirectory(atPath: "\(root)/Archives", withIntermediateDirectories: true)
+        try writePlist(["StartTime": base, "InstallResults": results] as PlistDict, toFile: "\(root)/Archives/ManagedInstallReport-failed.plist")
+        let clock = Clock()
+        clock.now = base.addingTimeInterval(3600)
+        let g = LoopGuard(baseDir: root, now: { clock.now }, bootTime: { clock.boot })
+        #expect(g.packageState(name: "Foo") == nil)
+        #expect(g.packageState(name: "Bar") == nil)
+        #expect(g.shouldSuppress(name: "Foo", version: "1.1").suppress == false)
+    }
+
+    @Test func oneInstallSeenInBothHistoriesCountsOnce() throws {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let fm = FileManager.default
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        // the session log names the run by a different minute (or with a
+        // suffix) than the report's start time gives
+        let dir = "\(root)/Logs/\(LoopGuard.sessionId(for: base).prefix(10))/\(LoopGuard.sessionId(for: base).suffix(4))_2"
+        try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let line = #"{"event_type":"install","action":"install","status":"completed","package_name":"Foo","package_version":"1.1","timestamp":"\#(iso.string(from: base))","session_id":"\#(LoopGuard.sessionId(for: base))_2"}"#
+        try line.write(toFile: "\(dir)/events.jsonl", atomically: true, encoding: .utf8)
+        try fm.createDirectory(atPath: "\(root)/Archives", withIntermediateDirectories: true)
+        let archive: PlistDict = ["StartTime": base.addingTimeInterval(-70),
+                                  "InstallResults": [["name": "Foo", "version": "1.1", "status": 0, "time": base.addingTimeInterval(0.4)]]]
+        try writePlist(archive, toFile: "\(root)/Archives/ManagedInstallReport-same.plist")
+        let clock = Clock()
+        clock.now = base.addingTimeInterval(600)
+        let g = LoopGuard(baseDir: root, now: { clock.now }, bootTime: { clock.boot })
+        #expect(g.packageState(name: "Foo")?.attemptCount == 1)
+    }
+
+    @Test func itemFinalizedByAShutdownOrAnInstallerRestartIsDeferredNotPaused() async {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        let shutdown = installInfoItem(name: "Foo", checkPath: "\(root)/never-installed", extra: ["RestartAction": "RequireShutdown"])
+        await g.noteInstall(item: shutdown, name: "Foo", version: "1.1", success: true)
         #expect(g.packageState(name: "Foo")?.suppressedUntil == nil)
+        #expect(g.shouldDeferForRestart(name: "Foo", catalogFingerprint: "fp1").defer)
+        // no RestartAction, but the installer itself asked for a restart
+        let plain = installInfoItem(name: "Bar", checkPath: "\(root)/never-installed")
+        await g.noteInstall(item: plain, name: "Bar", version: "1.1", success: true, restartNeeded: true)
+        #expect(g.packageState(name: "Bar")?.suppressedUntil == nil)
+        #expect(g.shouldDeferForRestart(name: "Bar", catalogFingerprint: "fp1").defer)
+        #expect(g.suppressedReport().allSatisfy(\.pendingRestart))
     }
 
     @Test func itemFinalizedByARestartIsDeferredNotPaused() async {
@@ -825,6 +903,208 @@ final class LoopGuardTests {
         // OnDemand still wins when both are set
         let both = await installStatus(["name": "Foo", "version": "1.0", "recurring": true, "OnDemand": true])
         #expect(both.reasonCode == StatusReasonCode.onDemand)
+    }
+
+    // MARK: disabled guard, clock changes, state size
+
+    @Test func disabledGuardLeavesSavedStateUntouched() throws {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        attempts(g, count: 3, trigger: trigger)
+        g.recordPendingRestart(name: "Bar", version: "2.0", catalogFingerprint: "fp1")
+        let statePath = "\(root)/reports/state.json"
+        let saved = try Data(contentsOf: URL(fileURLWithPath: statePath))
+        let disabled = makeGuard(root, disabled: true)
+        clock(disabled).now = clock(g).now
+        // every call the check and install phases make
+        #expect(disabled.noteConverged(name: "Foo") == false)
+        #expect(disabled.noteConverged(name: "Bar") == false)
+        #expect(disabled.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp2").suppress == false)
+        #expect(disabled.shouldDeferForRestart(name: "Bar", catalogFingerprint: "fp1").defer == false)
+        disabled.recordAttempt(name: "Foo", version: "1.1", success: true)
+        disabled.recordAttempt(name: "Foo", version: "1.1", success: false)
+        disabled.recordPendingRestart(name: "Foo", version: "1.1")
+        disabled.markNonConverged(name: "Foo", version: "1.1")
+        #expect(try Data(contentsOf: URL(fileURLWithPath: statePath)) == saved)
+        #expect(!FileManager.default.fileExists(atPath: "\(root)/reports/loop_suppressed.json"))
+    }
+
+    @Test func pauseSetWhileTheClockWasAheadIsCappedAtTheLongestWindow() {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        let real = clock(g).now
+        // the clock jumps years ahead, a pause is set, and the clock is corrected
+        clock(g).now = real.addingTimeInterval(10 * 365 * 86400)
+        g.markNonConverged(name: "Foo", version: "1.1", catalogFingerprint: "fp1")
+        attempts(g, name: "Bar", count: 3)
+        g.recordPendingRestart(name: "Baz", version: "1.0", catalogFingerprint: "fp1")
+        clock(g).now = real
+        #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").suppress)
+        let until = g.packageState(name: "Foo")?.suppressedUntil
+        #expect(until == real.addingTimeInterval(7 * 86400))
+        // installs stamped in the future are not installs inside the window
+        #expect(g.shouldSuppress(name: "Bar", version: "1.1", catalogFingerprint: "fp1").suppress)
+        #expect(g.packageState(name: "Bar")?.attemptCount == 0)
+        #expect(g.packageState(name: "Bar")!.suppressedUntil! <= real.addingTimeInterval(7 * 86400))
+        // a restart hold stamped in the future would never age out
+        #expect(g.shouldDeferForRestart(name: "Baz", catalogFingerprint: "fp1").defer == false)
+        // the same holds for a state file read at startup
+        let reloaded = makeGuard(root)
+        #expect(reloaded.suppressedReport().allSatisfy { ($0.suppressedUntil ?? real) <= real.addingTimeInterval(7 * 86400) })
+        // and the pause ends
+        clock(g).now = real.addingTimeInterval(7 * 86400 + 60)
+        #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").suppress == false)
+    }
+
+    @Test func clockMovingBackwardsNeitherPausesNorLosesAPause() {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        attempts(g, count: 3)
+        let until = g.packageState(name: "Foo")?.suppressedUntil
+        clock(g).now = clock(g).now.addingTimeInterval(-3 * 3600)
+        #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").suppress)
+        #expect(g.packageState(name: "Foo")?.suppressedUntil == until)
+        // two installs do not become a loop because the clock stepped back
+        attempts(g, name: "Bar", count: 2)
+        clock(g).now = clock(g).now.addingTimeInterval(-3 * 3600)
+        #expect(g.shouldSuppress(name: "Bar", version: "1.1", catalogFingerprint: "fp1").suppress == false)
+    }
+
+    @Test func runsAreCountedWithoutASessionLog() {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        // the session log gives no id when it is turned off
+        for _ in 0 ..< 3 {
+            g.setCurrentSession(id: "")
+            g.recordAttempt(name: "Foo", version: "1.1", success: true, catalogFingerprint: "fp1")
+            clock(g).now = clock(g).now.addingTimeInterval(3 * 3600)
+        }
+        #expect(g.packageState(name: "Foo")?.sessionCount == 3)
+        #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").suppress)
+    }
+
+    @Test func packagesWithNothingToRememberAreDropped() throws {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        for i in 0 ..< 200 {
+            g.setCurrentSession(id: "run-\(i)")
+            g.recordAttempt(name: "Item\(i)", version: "1.0", success: true, catalogFingerprint: "fp")
+        }
+        attempts(g, count: 3)
+        #expect(g.packageState(name: "Item7") != nil)
+        // a week and more later only what is still relevant remains
+        clock(g).now = clock(g).now.addingTimeInterval(9 * 86400)
+        g.setCurrentSession(id: "later")
+        g.recordAttempt(name: "Fresh", version: "1.0", success: true)
+        let data = try #require(FileManager.default.contents(atPath: "\(root)/reports/state.json"))
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let packages = try #require((json["loop_guard"] as? [String: Any])?["packages"] as? [String: Any])
+        #expect(Array(packages.keys) == ["fresh"])
+        #expect(makeGuard(root).packageState(name: "Item7") == nil)
+    }
+
+    @Test func activePauseAndRestartHoldAreNotDropped() {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root, maxDays: 30)
+        g.markNonConverged(name: "Foo", version: "1.1", catalogFingerprint: "fp1", reprobeHours: 30 * 24)
+        g.recordPendingRestart(name: "Bar", version: "2.0", catalogFingerprint: "fp1")
+        clock(g).now = clock(g).now.addingTimeInterval(20 * 86400)
+        g.recordAttempt(name: "Other", version: "1.0", success: true)
+        let reloaded = makeGuard(root, maxDays: 30)
+        clock(reloaded).now = clock(g).now
+        #expect(reloaded.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").suppress)
+        #expect(reloaded.shouldDeferForRestart(name: "Bar", catalogFingerprint: "fp1").defer)
+    }
+
+    // MARK: fingerprint stability
+
+    @Test func fingerprintIsTheSameHoweverTheItemWasBuilt() throws {
+        let installs: [PlistDict] = [["type": "application", "path": "/Applications/Foo.app", "CFBundleShortVersionString": "1.0"]]
+        let pkginfo: PlistDict = [
+            "name": "Foo", "version": "1.0", "installer_item_size": 1234, "minimum_os_version": "13.0",
+            "unattended_install": true, "installs": installs, "catalogs": ["testing", "production"],
+            "installer_item_hash": "abc", "weight": 1.5,
+        ]
+        let expected = LoopGuard.canonicalFingerprint(for: pkginfo)
+        // keys inserted in another order
+        var reordered = PlistDict()
+        for key in pkginfo.keys.sorted().reversed() { reordered[key] = pkginfo[key] }
+        #expect(LoopGuard.canonicalFingerprint(for: reordered) == expected)
+        // read back from an XML and from a binary plist, as a catalog is
+        for format in [PropertyListSerialization.PropertyListFormat.xml, .binary] {
+            let data = try PropertyListSerialization.data(fromPropertyList: pkginfo, format: format, options: 0)
+            let read = try #require(try readPlist(fromData: data) as? PlistDict)
+            #expect(LoopGuard.canonicalFingerprint(for: read) == expected)
+        }
+        // a real change is a change: an integer is not the same as a real or a string
+        let changes: [(String, Any)] = [
+            ("installer_item_size", 1234.5), ("installer_item_size", "1234"),
+            ("unattended_install", false), ("catalogs", ["production", "testing"]),
+        ]
+        for (key, value) in changes {
+            var changed = pkginfo
+            changed[key] = value
+            #expect(LoopGuard.canonicalFingerprint(for: changed) != expected)
+        }
+    }
+
+    @Test func fingerprintOfAnItemThatIsNotAPropertyListIsStable() {
+        // a catalog format that allows values a plist does not have
+        let nested: [String: Any] = ["b": NSNull(), "a": ["z": 1, "y": [NSNull(), "x"] as [Any]] as [String: Any]]
+        let item: PlistDict = ["name": "Foo", "version": "1.0", "extra": nested]
+        let expected = LoopGuard.canonicalFingerprint(for: item)
+        for _ in 0 ..< 20 {
+            var rebuilt = PlistDict()
+            for key in item.keys.shuffled() { rebuilt[key] = item[key] }
+            #expect(LoopGuard.canonicalFingerprint(for: rebuilt) == expected)
+        }
+        var changed = item
+        changed["extra"] = ["b": NSNull(), "a": ["z": 2, "y": [NSNull(), "x"] as [Any]] as [String: Any]] as [String: Any]
+        #expect(LoopGuard.canonicalFingerprint(for: changed) != expected)
+    }
+
+    @Test func clearCommandQuotesNamesThatNeedIt() {
+        #expect(LoopGuard.shellQuoted("Foo") == "Foo")
+        #expect(LoopGuard.shellQuoted("Foo-Bar_1.2+x") == "Foo-Bar_1.2+x")
+        #expect(LoopGuard.shellQuoted("Foo Bar") == "'Foo Bar'")
+        #expect(LoopGuard.shellQuoted("it's") == #"'it'\''s'"#)
+        #expect(LoopGuard.shellQuoted("a;b") == "'a;b'")
+        #expect(LoopGuard.shellQuoted("") == "''")
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        attempts(g, name: "Foo Bar", count: 3)
+        #expect(g.suppressedReport().first?.clearCommand == "managedsoftwareupdate --clear-loop 'Foo Bar'")
+        // and the name clears whatever its case
+        #expect(g.clearLoop(name: "foo bar"))
+        #expect(g.suppressedReport().isEmpty)
+    }
+
+    @Test func messagesAreASCII() {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        attempts(g, count: 3)
+        #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").reason.allSatisfy(\.isASCII))
+        #expect(g.suppressionCause(name: "Foo")?.allSatisfy(\.isASCII) == true)
+        #expect(g.diagnosticInfo(name: "Foo").allSatisfy(\.isASCII))
+        #expect(g.shouldSuppress(name: "Foo", version: "1.2", catalogFingerprint: "fp2").reason.allSatisfy(\.isASCII))
+        g.recordPendingRestart(name: "Bar", version: "2.0")
+        #expect(g.shouldDeferForRestart(name: "Bar").reason.allSatisfy(\.isASCII))
+        // an expired pause that trips again reports its escalation
+        attempts(g, name: "Baz", count: 3)
+        clock(g).now = clock(g).now.addingTimeInterval(13 * 3600)
+        #expect(g.shouldSuppress(name: "Baz", version: "1.1", catalogFingerprint: "fp1").suppress == false)
+        attempts(g, name: "Baz", count: 3)
+        let escalated = g.shouldSuppress(name: "Baz", version: "1.1", catalogFingerprint: "fp1")
+        #expect(escalated.reason.contains("escalated"))
+        #expect(escalated.reason.allSatisfy(\.isASCII))
     }
 
     @Test func disabledOrBootstrappingGuardRecordsNoInstalls() async {

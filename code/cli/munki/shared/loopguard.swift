@@ -13,8 +13,12 @@
 //  that grows with each repeat, records why the package keeps wanting to
 //  install, and clears itself when the pkgsinfo changes.
 //
-//  Only installs inside a rolling 24-hour window count, so an item that
-//  legitimately reruns now and then is never mistaken for a loop.
+//  Only successful installs inside a rolling 24-hour window count, so an item
+//  that legitimately reruns now and then is never mistaken for a loop, and an
+//  install that fails is retried on every run as it always has been.
+//
+//  A held item was installed successfully, so it is reported as installed:
+//  items that require it, and its update_for items, are processed as usual.
 //
 //  History is rebuilt from the session log's events.jsonl when that exists and
 //  from the ManagedInstallReport archives otherwise, so the guard works with or
@@ -71,7 +75,7 @@ struct InstallTrigger: Codable, Equatable {
     static func flatten(_ text: String) -> String {
         let joined = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
         if joined.count > maxDetailLength {
-            return String(joined.prefix(maxDetailLength)) + "…"
+            return String(joined.prefix(maxDetailLength)) + "..."
         }
         return joined
     }
@@ -220,6 +224,12 @@ final class LoopGuard {
     /// once after each OS update) never has three installs inside it.
     static let countingWindowHours = 24
     static let bootTimeSkewTolerance: TimeInterval = 120
+    /// How far ahead of now a recorded time may be before it is taken to have
+    /// been written while the clock was wrong.
+    static let clockSkewTolerance: TimeInterval = 300
+    /// Two records of one install, taken from different sources, are this
+    /// close together at most.
+    static let sameInstallTolerance: TimeInterval = 5
 
     let baseDir: String
     let isBootstrap: Bool
@@ -251,6 +261,7 @@ final class LoopGuard {
         for key in state.packages.keys {
             refreshWindow(&state.packages[key]!)
         }
+        pruneStalePackages()
     }
 
     var logsDir: String { (baseDir as NSString).appendingPathComponent("Logs") }
@@ -269,25 +280,40 @@ final class LoopGuard {
     }
 
     /// Fingerprint of a catalog item: SHA256 (first 16 hex) of the item
-    /// serialized as a sorted XML plist with any existing loop_fingerprint
-    /// removed. makecatalogs stamps this onto every item as loop_fingerprint;
-    /// a client computes the same value when the stamp is absent, so a
-    /// stamped and an unstamped copy of the same item agree.
+    /// serialized as an XML plist, which writes dictionary keys in sorted
+    /// order, with any loop_fingerprint key removed. The client computes this
+    /// from the catalog item it is about to act on, so catalogs need nothing
+    /// added to them. A repo tool may also stamp the same value onto an item
+    /// as loop_fingerprint; a stamped and an unstamped copy of an item agree.
     static func canonicalFingerprint(for pkginfo: PlistDict) -> String {
         var item = pkginfo
         item["loop_fingerprint"] = nil
-        guard let data = try? PropertyListSerialization.data(fromPropertyList: item, format: .xml, options: 0),
+        guard PropertyListSerialization.propertyList(item, isValidFor: .xml),
+              let data = try? PropertyListSerialization.data(fromPropertyList: item, format: .xml, options: 0),
               let text = String(data: data, encoding: .utf8)
         else {
-            return computeFingerprint(item.keys.sorted().map { "\($0)=\(String(describing: item[$0]!))" }.joined(separator: "|"))
+            // not a property list (a catalog format that allows other
+            // values); describe it in a fixed order instead
+            return computeFingerprint(stableDescription(item))
         }
         return computeFingerprint(text)
     }
 
+    /// A description of a value that does not depend on dictionary order.
+    static func stableDescription(_ value: Any) -> String {
+        if let dict = value as? [String: Any] {
+            return "{" + dict.keys.sorted().map { "\($0)=\(stableDescription(dict[$0]!))" }.joined(separator: "|") + "}"
+        }
+        if let array = value as? [Any] {
+            return "[" + array.map { stableDescription($0) }.joined(separator: "|") + "]"
+        }
+        return String(describing: value)
+    }
+
     /// Fingerprint used to decide whether a package's catalog entry changed:
-    /// the item's own fingerprint (the server stamp when present, computed
-    /// otherwise) folded with the running client version, so a client upgrade
-    /// clears standing suppressions once.
+    /// the item's own fingerprint (a loop_fingerprint stamp when the catalog
+    /// carries one, computed otherwise) folded with the running client
+    /// version, so a client upgrade clears standing suppressions once.
     static func catalogFingerprint(for pkginfo: PlistDict) -> String {
         let stamped = (pkginfo["loop_fingerprint"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let own = stamped.isEmpty ? canonicalFingerprint(for: pkginfo) : stamped
@@ -338,9 +364,13 @@ final class LoopGuard {
         setCurrentSession(id: LoopGuard.sessionId(for: startTime))
     }
 
+    /// Names the run that attempts are recorded against. The session log's
+    /// id is used when there is one; with session logs turned off (or
+    /// unable to start) it is empty, and the run is named by the time it
+    /// started, since the rules count the runs an item installed in.
     func setCurrentSession(id: String) {
         lock.lock(); defer { lock.unlock() }
-        currentSessionId = id
+        currentSessionId = id.isEmpty ? LoopGuard.sessionId(for: now()) : id
     }
 
     // MARK: Gate
@@ -408,8 +438,21 @@ final class LoopGuard {
         if disabled || selfReportedWarning || name.isEmpty || trigger?.reasonCode == "on_demand" { return }
         lock.lock(); defer { lock.unlock() }
         let key = name.lowercased()
-        var pkg = state.packages[key] ?? PackageLoopState(packageName: name)
         let stamp = now()
+        if !success {
+            // A failed install is not a loop: it is reported as an error and
+            // retried on the next run. Counting it would pause an item that
+            // was never installed, and let the items that require it go ahead
+            // without it.
+            if var pkg = state.packages[key] {
+                pkg.lastAttempt = stamp
+                pkg.lastSuccess = false
+                state.packages[key] = pkg
+                saveState()
+            }
+            return
+        }
+        var pkg = state.packages[key] ?? PackageLoopState(packageName: name)
         pkg.lastAttempt = stamp
         noteTrigger(&pkg, trigger, countIt: true)
         pkg.lastVersion = version
@@ -432,6 +475,7 @@ final class LoopGuard {
     /// does. Returns true when something was cleared.
     @discardableResult
     func noteConverged(name: String) -> Bool {
+        if disabled { return false }
         lock.lock(); defer { lock.unlock() }
         let key = name.lowercased()
         guard var pkg = state.packages[key], isActive(pkg) || pkg.pendingRestartSince != nil else { return false }
@@ -490,6 +534,10 @@ final class LoopGuard {
         if let fingerprint = catalogFingerprint, !fingerprint.isEmpty, !pkg.catalogFingerprint.isEmpty, fingerprint != pkg.catalogFingerprint {
             return clear()
         }
+        if since.timeIntervalSince(now()) > LoopGuard.clockSkewTolerance {
+            // recorded while the clock was ahead; it would never age out
+            return clear()
+        }
         let boot = bootTime()
         if boot.addingTimeInterval(-LoopGuard.bootTimeSkewTolerance) > since {
             return clear()
@@ -498,7 +546,7 @@ final class LoopGuard {
             return clear()
         }
         let versionText = pkg.lastVersion.isEmpty ? "" : " v\(pkg.lastVersion)"
-        return (true, "Pending restart: \(pkg.packageName)\(versionText) installed successfully and is finalized by a reboot — reinstall deferred until the machine restarts")
+        return (true, "Pending restart: \(pkg.packageName)\(versionText) installed successfully and is finalized by a restart; reinstall deferred until the machine restarts")
     }
 
     // MARK: Convergence
@@ -555,9 +603,19 @@ final class LoopGuard {
                     suppressionCycles: pkg.suppressionCycles,
                     attemptCount: pkg.attemptCount,
                     sessionCount: pkg.sessionCount,
-                    clearCommand: "managedsoftwareupdate --clear-loop \(pkg.packageName)"
+                    clearCommand: "managedsoftwareupdate --clear-loop \(LoopGuard.shellQuoted(pkg.packageName))"
                 )
             }
+    }
+
+    /// A name as it can be pasted after --clear-loop: unchanged when it is
+    /// made of ordinary characters, single-quoted otherwise.
+    static func shellQuoted(_ name: String) -> String {
+        let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+:@%/-")
+        if !name.isEmpty, name.unicodeScalars.allSatisfy({ plain.contains($0) }) {
+            return name
+        }
+        return "'" + name.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     /// Writes reports/loop_suppressed.json and returns the same list for the
@@ -613,10 +671,10 @@ final class LoopGuard {
         if let seen = pkg.triggerLastSeen { lines.append("  Trigger last seen: \(f.string(from: seen))") }
         let cache = checkCacheForPackage(name: pkg.packageName)
         if cache.hasCache {
-            lines.append("  Cache: HIT — \(cache.cachePath ?? "")")
+            lines.append("  Cache: HIT - \(cache.cachePath ?? "")")
             lines.append("  Diagnosis: Loop is install/status-check issue, not download (cached installer exists)")
         } else {
-            lines.append("  Cache: MISS — package not cached")
+            lines.append("  Cache: MISS - package not cached")
         }
         if let until = pkg.suppressedUntil {
             lines.append("  Suppressed until: \(until == Date.distantFuture ? "indefinite" : f.string(from: until))")
@@ -635,7 +693,7 @@ final class LoopGuard {
     private func detectCatalogChange(_ pkg: PackageLoopState, version: String, fingerprint: String?) -> (Bool, String) {
         if let fingerprint, !fingerprint.isEmpty, !pkg.catalogFingerprint.isEmpty, fingerprint != pkg.catalogFingerprint {
             if !version.isEmpty, !pkg.lastVersion.isEmpty, version != pkg.lastVersion {
-                return (true, "catalog changed (version \(pkg.lastVersion) → \(version))")
+                return (true, "catalog changed (version \(pkg.lastVersion) -> \(version))")
             }
             return (true, "catalog changed (pkgsinfo fields updated, same version \(version.isEmpty ? pkg.lastVersion : version))")
         }
@@ -666,6 +724,26 @@ final class LoopGuard {
         if let fingerprint, !fingerprint.isEmpty { pkg.catalogFingerprint = fingerprint }
     }
 
+    /// Whether nothing about a package is worth keeping: no attempts in the
+    /// window, no pause or restart hold, and nothing recorded for longer than
+    /// the longest pause plus the counting window. Without this the state
+    /// keeps an entry for every item ever installed or removed from a manifest.
+    private func isStale(_ pkg: PackageLoopState) -> Bool {
+        let start = windowStart
+        if (pkg.attempts ?? []).contains(where: { $0.time >= start }) { return false }
+        let horizon = maxWindow + TimeInterval(LoopGuard.countingWindowHours * 3600)
+        let dates = [pkg.lastAttempt, pkg.clearedAt, pkg.triggerLastSeen, pkg.suppressedUntil, pkg.pendingRestartSince].compactMap { $0 }
+        guard let last = dates.max() else { return true }
+        return now().timeIntervalSince(last) > horizon
+    }
+
+    /// Drops packages with nothing left to remember.
+    private func pruneStalePackages() {
+        for (key, pkg) in state.packages where isStale(pkg) {
+            state.packages[key] = nil
+        }
+    }
+
     private var windowStart: Date { now().addingTimeInterval(-TimeInterval(LoopGuard.countingWindowHours * 3600)) }
 
     /// Drops attempts older than the counting window and rederives the
@@ -675,7 +753,15 @@ final class LoopGuard {
     /// discarded rather than carried forward.
     private func refreshWindow(_ pkg: inout PackageLoopState) {
         let start = windowStart
-        let kept = (pkg.attempts ?? []).filter { $0.time >= start }.sorted { $0.time < $1.time }
+        // An attempt stamped later than now was recorded while the clock was
+        // ahead; it would sit in the window until real time caught up with it.
+        let latest = now().addingTimeInterval(LoopGuard.clockSkewTolerance)
+        let kept = (pkg.attempts ?? []).filter { $0.time >= start && $0.time <= latest }.sorted { $0.time < $1.time }
+        // A pause can never outlast the longest window from now, whatever the
+        // clock said when it was set.
+        if let until = pkg.suppressedUntil, until != Date.distantFuture, until.timeIntervalSince(now()) > maxWindow {
+            pkg.suppressedUntil = now().addingTimeInterval(maxWindow)
+        }
         pkg.attempts = kept
         pkg.attemptCount = kept.count
         var versions = [String: Int]()
@@ -703,7 +789,7 @@ final class LoopGuard {
 
     private func describeTrigger(_ pkg: PackageLoopState) -> String {
         guard let trigger = pkg.trigger else {
-            return "the cause was not recorded yet — it is captured on the next check"
+            return "the cause was not recorded yet; it is captured on the next check"
         }
         let total = pkg.triggerCounts.values.reduce(0, +)
         let detail = trigger.describe()
@@ -754,7 +840,7 @@ final class LoopGuard {
         let floor: TimeInterval = pkg.suppressionCycles >= 2 ? maxWindow : (pkg.suppressionCycles == 1 ? 24 * 3600 : 0)
         if floor > effectiveWindow {
             effectiveWindow = floor
-            effectiveReason += " — escalated to \(LoopGuard.formatDuration(effectiveWindow)) after \(pkg.suppressionCycles) prior suppression window(s)"
+            effectiveReason += "; escalated to \(LoopGuard.formatDuration(effectiveWindow)) after \(pkg.suppressionCycles) prior suppression window(s)"
         }
         pkg.suppressedUntil = now().addingTimeInterval(effectiveWindow)
         pkg.suppressionReason = effectiveReason
@@ -765,7 +851,7 @@ final class LoopGuard {
         let shownVersion = version.isEmpty ? pkg.lastVersion : version
         let versionText = shownVersion.isEmpty ? "" : " v\(shownVersion)"
         let rule = pkg.suppressionReason.isEmpty ? "repeated installs" : pkg.suppressionReason
-        return "Looping install detected: \(pkg.packageName)\(versionText) — \(rule); paused for \(LoopGuard.formatDuration(remaining))"
+        return "Looping install detected: \(pkg.packageName)\(versionText): \(rule); paused for \(LoopGuard.formatDuration(remaining))"
     }
 
     static func formatDuration(_ interval: TimeInterval) -> String {
@@ -780,23 +866,28 @@ final class LoopGuard {
 
     // MARK: - History rebuild
 
-    /// Folds one historical install attempt into the package state. Attempts in
-    /// a session already processed are skipped; attempts older than the clear
-    /// watermark are seen but not counted, which is what makes a clear stick
-    /// across rebuilds.
-    private func absorbHistoricalAttempt(name: String, version: String, time: Date, success: Bool, sessionId: String) {
+    /// Folds one historical successful install into the package state.
+    /// Attempts in a session already processed are skipped, as is one within
+    /// moments of an attempt already held (the same install seen through the
+    /// other source, whose session id can differ by a minute); attempts older
+    /// than the clear watermark are not counted, which is what makes a clear
+    /// stick across rebuilds.
+    private func absorbHistoricalAttempt(name: String, version: String, time: Date, sessionId: String) {
         let key = name.lowercased()
-        var pkg = state.packages[key] ?? PackageLoopState(packageName: name)
-        let watermark = [state.clearedAt, pkg.clearedAt].compactMap { $0 }.max()
-        let preClear = watermark.map { time < $0 } ?? false
-        let seen = (pkg.attempts ?? []).contains { $0.sessionId == sessionId }
-        if !seen, !preClear, time >= windowStart {
-            pkg.attempts = (pkg.attempts ?? []) + [LoopAttempt(time: time, version: version, sessionId: sessionId)]
-            if pkg.lastAttempt == nil || time > pkg.lastAttempt! {
-                pkg.lastAttempt = time
-                pkg.lastVersion = version
-                pkg.lastSuccess = success
-            }
+        let existing = state.packages[key]
+        let watermark = [state.clearedAt, existing?.clearedAt].compactMap { $0 }.max()
+        if let watermark, time < watermark { return }
+        if time < windowStart || time > now().addingTimeInterval(LoopGuard.clockSkewTolerance) { return }
+        var pkg = existing ?? PackageLoopState(packageName: name)
+        let seen = (pkg.attempts ?? []).contains {
+            $0.sessionId == sessionId || abs($0.time.timeIntervalSince(time)) <= LoopGuard.sameInstallTolerance
+        }
+        if seen { return }
+        pkg.attempts = (pkg.attempts ?? []) + [LoopAttempt(time: time, version: version, sessionId: sessionId)]
+        if pkg.lastAttempt == nil || time > pkg.lastAttempt! {
+            pkg.lastAttempt = time
+            pkg.lastVersion = version
+            pkg.lastSuccess = true
         }
         refreshWindow(&pkg)
         state.packages[key] = pkg
@@ -805,8 +896,8 @@ final class LoopGuard {
     private var historyCutoff: Date { windowStart }
 
     /// Rebuilds attempt history from the session log's day-nested
-    /// Logs/yyyy-MM-dd/HHmm/events.jsonl files: every completed or failed
-    /// install event, with its own timestamp and session id.
+    /// Logs/yyyy-MM-dd/HHmm/events.jsonl files: every completed install
+    /// event, with its own timestamp and session id.
     private func buildHistoryFromEvents() {
         let fm = FileManager.default
         guard let days = try? fm.contentsOfDirectory(atPath: logsDir) else { return }
@@ -826,13 +917,12 @@ final class LoopGuard {
                 for line in text.split(separator: "\n") {
                     guard let event = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
                     guard event["event_type"] as? String == "install", event["action"] as? String == "install" else { continue }
-                    let status = event["status"] as? String ?? ""
-                    guard status == "completed" || status == "failed" else { continue }
+                    guard event["status"] as? String == "completed" else { continue }
                     guard let name = event["package_name"] as? String, !name.isEmpty else { continue }
                     guard let time = LoopGuard.parseTimestamp(event["timestamp"] as? String), time >= cutoff else { continue }
                     let sessionId = event["session_id"] as? String ?? "\(day)-\(session)"
                     absorbHistoricalAttempt(name: name, version: event["package_version"] as? String ?? "",
-                                            time: time, success: status == "completed", sessionId: sessionId)
+                                            time: time, sessionId: sessionId)
                 }
             }
         }
@@ -853,9 +943,9 @@ final class LoopGuard {
             for result in report["InstallResults"] as? [PlistDict] ?? [] {
                 guard let name = result["name"] as? String, !name.isEmpty else { continue }
                 if result["applesus"] as? Bool ?? false { continue }
+                guard (result["status"] as? Int ?? 0) == 0 else { continue }
                 absorbHistoricalAttempt(name: name, version: result["version"] as? String ?? "",
-                                        time: (result["time"] as? Date) ?? startTime,
-                                        success: (result["status"] as? Int ?? 0) == 0, sessionId: sessionId)
+                                        time: (result["time"] as? Date) ?? startTime, sessionId: sessionId)
             }
         }
     }
@@ -916,6 +1006,7 @@ final class LoopGuard {
     }
 
     private func saveState() {
+        pruneStalePackages()
         state.lastUpdated = now()
         ensureReportsDir()
         guard let data = try? LoopGuard.encoder.encode(LoopGuardStateFile(loopGuard: state)) else { return }

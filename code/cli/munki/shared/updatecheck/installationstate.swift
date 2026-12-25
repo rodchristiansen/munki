@@ -115,7 +115,7 @@ private func installsItemFinding(
     case .older:
         if type == "file", let expected = item["md5checksum"] as? String {
             let found = (item["path"] as? String).flatMap { md5hash(file: $0) } ?? ""
-            return (StatusReasonCode.hashMismatch, "\(description): hash mismatch — expected \(expected), found \(found)", nil)
+            return (StatusReasonCode.hashMismatch, "\(description): hash mismatch; expected \(expected), found \(found)", nil)
         }
         let key = item["version_comparison_key"] as? String ?? "CFBundleShortVersionString"
         let wanted = item[key] as? String ?? catalogVersion
@@ -557,14 +557,15 @@ func evidenceThisIsInstalled(_ pkginfo: PlistDict) async -> Bool {
 // MARK: - Install-loop guard: the check that follows an install
 
 extension LoopGuard {
-    static let restartActionsThatFinalize = ["RequireRestart", "RecommendRestart", "RequireLogout"]
+    static let restartActionsThatFinalize = ["RequireRestart", "RecommendRestart", "RequireLogout", "RequireShutdown"]
 
     /// Records an install attempt and, after a success, checks that the item
     /// now reads as installed. One that still wants to install is looping: an
-    /// item that needs a restart or logout is remembered until the machine
-    /// restarts, any other is paused for the re-probe window with the reason
-    /// on record.
-    func noteInstall(item: PlistDict, name: String, version: String, success: Bool) async {
+    /// item that needs a restart, shutdown or logout (by its RestartAction, or
+    /// because its installer asked for a restart) is remembered until the
+    /// machine restarts, any other is paused for the re-probe window with the
+    /// reason on record.
+    func noteInstall(item: PlistDict, name: String, version: String, success: Bool, restartNeeded: Bool = false) async {
         // OnDemand and recurring items install repeatedly by design
         if disabled || isBootstrap || LoopGuard.isExempt(item) {
             return
@@ -579,18 +580,24 @@ extension LoopGuard {
         // against it would report the old receipt version and flag every
         // receipts-based item as looping the moment it installs.
         Receipts.shared.invalidate()
+        // Likewise the application inventory, which an installs item with no
+        // path is looked up in.
+        let installsItems = check["installs"] as? [PlistDict] ?? []
+        if installsItems.contains(where: { $0["type"] as? String == "application" && $0["path"] == nil }) {
+            ApplicationInventory.shared.rescan()
+        }
         let status = await installStatus(check)
         guard status.needsAction else {
             return
         }
         let restartAction = item["RestartAction"] as? String ?? "None"
-        if LoopGuard.restartActionsThatFinalize.contains(restartAction) {
+        if restartNeeded || LoopGuard.restartActionsThatFinalize.contains(restartAction) {
             recordPendingRestart(name: name, version: version, catalogFingerprint: fingerprint)
             return
         }
         let reprobeHours = intPref("LoopReprobeHours") ?? LoopGuard.defaultReprobeHours
         let hours = min(reprobeHours > 0 ? reprobeHours : LoopGuard.defaultReprobeHours, maxSuppressionDays * 24)
-        display.warning("Looping install detected: \(name) v\(version) — \(LoopGuard.nonConvergenceReason); paused for \(LoopGuard.formatDuration(TimeInterval(hours * 3600)))")
+        display.warning("Looping install detected: \(name) v\(version): \(LoopGuard.nonConvergenceReason); paused for \(LoopGuard.formatDuration(TimeInterval(hours * 3600)))")
         display.warning("Needs install because \(status.trigger?.describe() ?? "an unnamed check")")
         markNonConverged(name: name, version: version, catalogFingerprint: fingerprint, reprobeHours: reprobeHours, trigger: status.trigger)
     }
