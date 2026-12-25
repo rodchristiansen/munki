@@ -19,6 +19,31 @@
 import Foundation
 import Testing
 
+struct shouldSuppressDownloadWarningTests {
+    let transientError = FetchError.connection(
+        errorCode: NSURLErrorNetworkConnectionLost, description: "The network connection was lost."
+    )
+
+    @Test func transientFailureWarnsByDefault() {
+        #expect(!shouldSuppressDownloadWarning(for: transientError, suppressTransientWarnings: false))
+    }
+
+    @Test func transientFailureIsSuppressedWhenPreferenceIsSet() {
+        #expect(shouldSuppressDownloadWarning(for: transientError, suppressTransientWarnings: true))
+    }
+
+    @Test func otherFailuresAreNeverSuppressed() {
+        let errors = [
+            FetchError.connection(errorCode: NSURLErrorSecureConnectionFailed, description: ""),
+            FetchError.download(errorCode: -1, description: "Insufficient disk space"),
+            FetchError.http(errorCode: 404, description: "Not Found"),
+        ]
+        for error in errors {
+            #expect(!shouldSuppressDownloadWarning(for: error, suppressTransientWarnings: true))
+        }
+    }
+}
+
 struct assistedQuitMetadataTests {
     @Test func copiesLaunchArguments() {
         let pkginfo: PlistDict = [

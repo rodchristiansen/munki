@@ -186,6 +186,16 @@ func shouldDeferDownloadForLowData(
     }
 }
 
+/// Returns true if a failed download should be logged as info instead of
+/// raising a warning: the failure was caused by a transient connectivity
+/// problem and the SuppressTransientDownloadWarnings preference is true.
+func shouldSuppressDownloadWarning(
+    for error: FetchError,
+    suppressTransientWarnings: Bool = boolPref("SuppressTransientDownloadWarnings") ?? false
+) -> Bool {
+    return suppressTransientWarnings && error.isTransientNetworkFailure
+}
+
 /// Processes a manifest item for install. Determines if it needs to be
 /// installed, and if so, if any items it is dependent on need to
 /// be installed first.  Installation detail is added to
@@ -460,8 +470,19 @@ func processInstall(
                     case let .connection(errorCode, description),
                          let .download(errorCode, description),
                          let .http(errorCode, description):
-                        display.warning("Download of \(manifestItemName) failed: error \(errorCode): \(description)")
-                        processedItem["note"] = "Download failed: \(description)"
+                        if shouldSuppressDownloadWarning(for: err) {
+                            // a transient connectivity problem is not a problem with
+                            // the item; the download will be attempted again on the
+                            // next run. Log it, but don't raise a warning or add a note
+                            display.info("Download of \(manifestItemName) failed: error \(errorCode): \(description). Will try again on the next run.")
+                        } else {
+                            display.warning("Download of \(manifestItemName) failed: error \(errorCode): \(description)")
+                            processedItem["note"] = "Download failed: \(description)"
+                        }
+                        // record the error code so the reason for the failure can be
+                        // determined without parsing a localized description
+                        processedItem["download_error_code"] = errorCode
+                        processedItem["download_error_is_transient"] = err.isTransientNetworkFailure
                     }
                 } else {
                     display.warning("Can't install \(manifestItemName) because \(error.localizedDescription)")
