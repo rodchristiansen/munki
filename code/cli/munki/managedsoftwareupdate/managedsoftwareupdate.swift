@@ -255,12 +255,24 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
     }
 
     /// Tries to run a Munki preflight. If it exists and exits non-zero
-    /// abort execution of the managedsoftwareupdate run
+    /// abort execution of the managedsoftwareupdate run, unless the
+    /// PreflightFailureAction preference is "continue"
     private func runPreflight() async throws {
         let result = await runPreOrPostScript(name: "preflight", runType: runtype)
+        // Force a prefs refresh, in case preflight modified the prefs file.
+        reloadPrefs()
         if result == 0 {
-            // Force a prefs refresh, in case preflight modified the prefs file.
-            reloadPrefs()
+            return
+        }
+        let prefValue = pref("PreflightFailureAction")
+        let (failureAction, isValid) = preflightFailureAction(fromPrefValue: prefValue)
+        if !isValid {
+            display.warning(
+                "Unsupported PreflightFailureAction value: \(prefValue ?? "<none>"). Treating it as \"abort\".")
+        }
+        if failureAction == .continue {
+            display.warning(
+                "preflight script exited with status \(result); continuing because PreflightFailureAction is \"continue\".")
             return
         }
         display.info("managedsoftwareupdate run aborted by preflight script: \(result)")

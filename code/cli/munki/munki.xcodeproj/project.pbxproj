@@ -496,6 +496,7 @@
 		C0AD963B2F3E58D80029A293 /* pkgutilsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96242F3E58D80029A293 /* pkgutilsTests.swift */; };
 		C0AD963C2F3E58D80029A293 /* plistutilsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96252F3E58D80029A293 /* plistutilsTests.swift */; };
 		C0AD963D2F3E58D80029A293 /* scriptutilsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96262F3E58D80029A293 /* scriptutilsTests.swift */; };
+		C0F1A7B22FF0000100AA0101 /* prefsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F1A7B22FF0000100AA0100 /* prefsTests.swift */; };
 		C0AD963E2F3E58D80029A293 /* TestingResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96272F3E58D80029A293 /* TestingResources.swift */; };
 		C0AD963F2F3E58D80029A293 /* urlsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96282F3E58D80029A293 /* urlsTests.swift */; };
 		C0AD96402F3E58D80029A293 /* versionutilsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96292F3E58D80029A293 /* versionutilsTests.swift */; };
@@ -957,6 +958,7 @@
 		C0AD96242F3E58D80029A293 /* pkgutilsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pkgutilsTests.swift; sourceTree = "<group>"; };
 		C0AD96252F3E58D80029A293 /* plistutilsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = plistutilsTests.swift; sourceTree = "<group>"; };
 		C0AD96262F3E58D80029A293 /* scriptutilsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = scriptutilsTests.swift; sourceTree = "<group>"; };
+		C0F1A7B22FF0000100AA0100 /* prefsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = prefsTests.swift; sourceTree = "<group>"; };
 		C0AD96272F3E58D80029A293 /* TestingResources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestingResources.swift; sourceTree = "<group>"; };
 		C0AD96282F3E58D80029A293 /* urlsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = urlsTests.swift; sourceTree = "<group>"; };
 		C0AD96292F3E58D80029A293 /* versionutilsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = versionutilsTests.swift; sourceTree = "<group>"; };
@@ -1527,6 +1529,7 @@
 				C0AD96242F3E58D80029A293 /* pkgutilsTests.swift */,
 				C0AD96252F3E58D80029A293 /* plistutilsTests.swift */,
 				C0AD96262F3E58D80029A293 /* scriptutilsTests.swift */,
+				C0F1A7B22FF0000100AA0100 /* prefsTests.swift */,
 				C0AD96272F3E58D80029A293 /* TestingResources.swift */,
 				C0AD96282F3E58D80029A293 /* urlsTests.swift */,
 				C0AD96292F3E58D80029A293 /* versionutilsTests.swift */,
@@ -2373,6 +2376,7 @@
 				C0AD963B2F3E58D80029A293 /* pkgutilsTests.swift in Sources */,
 				C0AD963C2F3E58D80029A293 /* plistutilsTests.swift in Sources */,
 				C0AD963D2F3E58D80029A293 /* scriptutilsTests.swift in Sources */,
+				C0F1A7B22FF0000100AA0101 /* prefsTests.swift in Sources */,
 				C0AD963E2F3E58D80029A293 /* TestingResources.swift in Sources */,
 				C0AD963F2F3E58D80029A293 /* urlsTests.swift in Sources */,
 				C0AD96402F3E58D80029A293 /* versionutilsTests.swift in Sources */,
