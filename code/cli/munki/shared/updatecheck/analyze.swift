@@ -591,6 +591,7 @@ func processInstall(
         // optional keys to copy if they exist
         var optionalKeys = [
             "force_install_after_date",
+            "install_window",
             "additional_startosinstall_options",
             "allow_untrusted",
             "installer_choices_xml",
