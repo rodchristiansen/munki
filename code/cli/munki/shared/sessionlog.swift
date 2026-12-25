@@ -125,6 +125,14 @@ struct SessionItemRecord: Codable {
     var lastError: String
     var lastWarning: String?
     var actionPerformed: String?
+    /// The warning split into its parts, so they can be shown as separate
+    /// messages; lastWarning holds them joined. Set for an item the
+    /// install-loop guard is holding.
+    var warningMessages: [String]?
+    var installLoopDetected: Bool?
+    var statusReason: String?
+    var statusReasonCode: String?
+    var detectionMethod: String?
 }
 
 /// A JSON scalar, so the session environment can hold mixed values.
@@ -474,7 +482,7 @@ final class SessionLog {
     }
 
     /// Records the outcome of deciding whether an item needs action.
-    /// status: installed | pending
+    /// status: installed | pending | deferred | suppressed
     func logStatusCheck(
         name: String,
         version: String,
@@ -660,7 +668,9 @@ extension SessionLog {
 
     /// Builds items.json from the run report: one record per managed item,
     /// carrying what happened to it this run and any warning or error the
-    /// session attributed to it.
+    /// session attributed to it. Items the install-loop guard is holding
+    /// (the report's LoopSuppressed array) are included for as long as the
+    /// hold lasts, whether or not this run touched them.
     static func buildItems(from report: [String: Any], session: SessionRecord?) -> [SessionItemRecord] {
         let sessionId = session?.sessionId ?? ""
         let now = isoTimestamp(Date())
@@ -795,6 +805,42 @@ extension SessionLog {
             if item.currentStatus == "Installed" || item.currentStatus == "Pending" {
                 item.currentStatus = "Warning"
                 item.lastAttemptStatus = "Warning"
+                item.lastSeenInSession = sessionId
+            }
+            records[name] = item
+        }
+        for entry in report["LoopSuppressed"] as? [[String: Any]] ?? [] {
+            guard let name = entry["package_name"] as? String, !name.isEmpty else { continue }
+            let reason = entry["reason"] as? String ?? ""
+            var item = records[name] ?? record(
+                for: name,
+                version: entry["version"] as? String ?? "",
+                displayName: nil,
+                itemType: "managed_installs"
+            )
+            item.detectionMethod = "none"
+            if entry["pending_restart"] as? Bool ?? false {
+                item.currentStatus = "Pending"
+                item.lastAttemptStatus = "Pending"
+                item.actionPerformed = "restart_deferred"
+                item.statusReasonCode = "pending_reboot"
+                item.statusReason = reason
+                item.installLoopDetected = false
+            } else {
+                let parts = [reason] + ((entry["cause"] as? String).map { [$0] } ?? [])
+                item.currentStatus = "Warning"
+                item.lastAttemptStatus = "Warning"
+                item.actionPerformed = "loop_suppressed"
+                item.statusReasonCode = "loop_suppressed"
+                item.warningMessages = parts
+                item.lastWarning = parts.joined(separator: "\n")
+                item.statusReason = item.lastWarning
+                item.installLoopDetected = true
+                if item.warningCount == 0 {
+                    item.warningCount = 1
+                }
+            }
+            if item.lastSeenInSession.isEmpty {
                 item.lastSeenInSession = sessionId
             }
             records[name] = item

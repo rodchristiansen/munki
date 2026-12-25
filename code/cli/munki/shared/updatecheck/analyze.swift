@@ -186,36 +186,6 @@ func shouldDeferDownloadForLowData(
     }
 }
 
-/// Records in the session log whether an item was found to be installed,
-/// and what its pkginfo gave us to decide that with
-private func logStatusCheck(_ pkginfo: PlistDict, installedState: InstallationState) {
-    let name = pkginfo["name"] as? String ?? "<unknown>"
-    let version = pkginfo["version"] as? String ?? "<unknown>"
-    let detectionMethod = if pkginfo["installcheck_script"] is String || pkginfo["version_script"] is String {
-        "script"
-    } else if pkginfo["installs"] != nil {
-        "installs_array"
-    } else if pkginfo["receipts"] != nil {
-        "receipts"
-    } else {
-        "none"
-    }
-    let (status, reason, reasonCode) = switch installedState {
-    case .thisVersionNotInstalled:
-        ("pending", "\(name)-\(version) is not installed", "not_installed")
-    case .thisVersionInstalled:
-        ("installed", "\(name)-\(version) is installed", "version_match")
-    case .newerVersionInstalled:
-        ("installed", "A newer version of \(name) than \(version) is installed", "version_match")
-    }
-    SessionLog.shared.logStatusCheck(
-        name: name, version: version, status: status,
-        statusReason: reason, statusReasonCode: reasonCode,
-        detectionMethod: detectionMethod,
-        needsAction: installedState == .thisVersionNotInstalled
-    )
-}
-
 /// Processes a manifest item for install. Determines if it needs to be
 /// installed, and if so, if any items it is dependent on need to
 /// be installed first.  Installation detail is added to
@@ -381,8 +351,16 @@ func processInstall(
     processedItem["developer"] = pkginfo["developer"]
     processedItem["icon_name"] = pkginfo["icon_name"]
 
-    let installedState = await installedState(pkginfo)
-    logStatusCheck(pkginfo, installedState: installedState)
+    let status = await installStatus(pkginfo)
+    let installedState = status.state
+    SessionLog.shared.logStatusCheck(
+        name: name, version: version,
+        status: status.needsAction ? "pending" : "installed",
+        statusReason: status.detail, statusReasonCode: status.reasonCode,
+        detectionMethod: status.detectionMethod,
+        installedVersion: status.installedVersion,
+        needsAction: status.needsAction
+    )
     if installedState == .thisVersionNotInstalled {
         if !dependenciesMet {
             if someDepDeferredForLowData, !someDepFailedOtherwise {
@@ -411,6 +389,102 @@ func processInstall(
             processedItem["note"] = "Can't install \(displayName) because could not verify all other items it requires are or will be installed."
             appendToProcessedManagedInstalls(processedItem)
             return false
+        }
+
+        // An item that wants to install again right after it installed is
+        // looping; the loop guard pauses it and records why it keeps coming
+        // back. OnDemand items are meant to install every time they are
+        // requested, so they are never held.
+        let loopGuard = LoopGuard.shared
+        if !loopGuard.disabled {
+            // set when the guard is holding the item: the InstallInfo key
+            // that marks it and the reason, shown as its note
+            var hold: (key: String, reason: String)?
+            if !(pkginfo["OnDemand"] as? Bool ?? false) {
+                let fingerprint = LoopGuard.catalogFingerprint(for: pkginfo)
+                let restart = loopGuard.shouldDeferForRestart(name: name, catalogFingerprint: fingerprint)
+                if restart.defer {
+                    display.info(restart.reason)
+                    SessionLog.shared.logStatusCheck(
+                        name: name, version: version, status: "deferred",
+                        statusReason: restart.reason, statusReasonCode: "pending_reboot",
+                        detectionMethod: DetectionMethod.none,
+                        installedVersion: status.installedVersion
+                    )
+                    hold = ("restart_deferred", restart.reason)
+                } else {
+                    let loop = loopGuard.shouldSuppress(
+                        name: name, version: version, catalogFingerprint: fingerprint, trigger: status.trigger
+                    )
+                    if loop.suppress {
+                        display.warning(loop.reason)
+                        if let cause = loopGuard.suppressionCause(name: name) {
+                            display.warning(cause)
+                        }
+                        SessionLog.shared.logStatusCheck(
+                            name: name, version: version, status: "suppressed",
+                            statusReason: loop.reason, statusReasonCode: "loop_suppressed",
+                            detectionMethod: DetectionMethod.none,
+                            installedVersion: status.installedVersion
+                        )
+                        hold = ("loop_suppressed", loop.reason)
+                    } else if loop.reason.hasPrefix("Auto-cleared") {
+                        display.info("Loop suppression for \(name) cleared: \(loop.reason)")
+                    }
+                }
+                if hold == nil {
+                    processedItem["loop_catalog_fingerprint"] = fingerprint
+                }
+            }
+            if let hold {
+                // A held item has been installed successfully and only reads
+                // as needing another install. It stays on the report, marked
+                // installed so nothing is attempted, with the reason as its
+                // note; its update_for items are still wanted.
+                processedItem["installed"] = true
+                processedItem[hold.key] = true
+                processedItem["note"] = hold.reason
+                appendToProcessedManagedInstalls(processedItem)
+                var updateList = [String]()
+                if !includedVersion.isEmpty {
+                    updateList = lookForUpdatesForName(
+                        manifestItemNameWithoutVersion,
+                        version: includedVersion,
+                        catalogList: catalogList
+                    )
+                } else {
+                    updateList = lookForUpdatesFor(
+                        manifestItemNameWithoutVersion,
+                        catalogList: catalogList
+                    )
+                    updateList += lookForUpdatesForName(
+                        manifestItemNameWithoutVersion,
+                        version: version,
+                        catalogList: catalogList
+                    )
+                }
+                for updateItem in updateList {
+                    _ = await processInstall(
+                        updateItem,
+                        catalogList: catalogList,
+                        installInfo: &installInfo
+                    )
+                }
+                // processed, so a second mention of it in this run is not
+                // checked and reported again
+                if !isManagedUpdate {
+                    var processedInstalls = installInfo["processed_installs"] as? [String] ?? []
+                    processedInstalls.append(manifestItemNameWithoutVersion)
+                    installInfo["processed_installs"] = processedInstalls
+                }
+                return true
+            }
+            // carried on the InstallInfo item so the install phase can record
+            // the attempt and re-run the status check after the install
+            if let trigger = status.trigger {
+                processedItem["loop_trigger"] = trigger.plist
+            }
+            processedItem["loop_check"] = LoopGuard.checkInfo(for: pkginfo)
         }
 
         display.detail("Need to install \(manifestItemName)")
@@ -624,6 +698,12 @@ func processInstall(
     } else {
         // same or higher version installed
         processedItem["installed"] = true
+
+        // An item the loop guard paused that now reads as installed has
+        // converged; drop the pause so it is no longer reported.
+        if LoopGuard.shared.noteConverged(name: name) {
+            display.info("Loop suppression for \(name) cleared: \(name) now reads as installed")
+        }
 
         if !dependenciesMet {
             display.warning("Could not resolve all dependencies for \(manifestItemName), but no install or update needed.")

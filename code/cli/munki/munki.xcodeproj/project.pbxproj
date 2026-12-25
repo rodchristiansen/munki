@@ -61,6 +61,9 @@
 		C008A0532D18BBC90073ADBA /* launchd.swift in Sources */ = {isa = PBXBuildFile; fileRef = C008A0502D18BB780073ADBA /* launchd.swift */; };
 		C008A0542D24C2EE0073ADBA /* munkilog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07074DB2C33AE5F00B86310 /* munkilog.swift */; };
 		7405DCB16BC2BFE4917A8170 /* sessionlog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76EBE59182CA076FE2C4A28B /* sessionlog.swift */; };
+		47D0BD3AEEC07B2DE415651E /* loopguard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BB758E9F08483AFC2FBF8B /* loopguard.swift */; };
+		9D2E6693AF5E8027F51642D8 /* loopguard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BB758E9F08483AFC2FBF8B /* loopguard.swift */; };
+		059AD4D727203A556D917B11 /* loopguard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BB758E9F08483AFC2FBF8B /* loopguard.swift */; };
 		C008A0562D25B21A0073ADBA /* stderrout.swift in Sources */ = {isa = PBXBuildFile; fileRef = C008A0552D25B20E0073ADBA /* stderrout.swift */; };
 		C008A0572D25B21A0073ADBA /* stderrout.swift in Sources */ = {isa = PBXBuildFile; fileRef = C008A0552D25B20E0073ADBA /* stderrout.swift */; };
 		C008A0582D25B21A0073ADBA /* stderrout.swift in Sources */ = {isa = PBXBuildFile; fileRef = C008A0552D25B20E0073ADBA /* stderrout.swift */; };
@@ -500,6 +503,7 @@
 		C0AD96362F3E58D80029A293 /* fileUtilsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD961F2F3E58D80029A293 /* fileUtilsTests.swift */; };
 		C0AD96372F3E58D80029A293 /* installationstateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96202F3E58D80029A293 /* installationstateTests.swift */; };
 		E7C2E1F09FABC523AD0CB1AA /* sessionlogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 989224F6ED2705B59E0C095D /* sessionlogTests.swift */; };
+		01310FDF25EC545019F015FA /* loopguardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31AC929FB8B60793344DBB50 /* loopguardTests.swift */; };
 		C0AD96382F3E58D80029A293 /* keychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96212F3E58D80029A293 /* keychainTests.swift */; };
 		C0AD96392F3E58D80029A293 /* makepkginfolibTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96222F3E58D80029A293 /* makepkginfolibTests.swift */; };
 		C0AD963A2F3E58D80029A293 /* manifestsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AD96232F3E58D80029A293 /* manifestsTests.swift */; };
@@ -899,6 +903,7 @@
 		C06C21442C8F8C390023E9D9 /* appleupdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = appleupdates.swift; sourceTree = "<group>"; };
 		C07074DB2C33AE5F00B86310 /* munkilog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = munkilog.swift; sourceTree = "<group>"; };
 		76EBE59182CA076FE2C4A28B /* sessionlog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = sessionlog.swift; sourceTree = "<group>"; };
+		D7BB758E9F08483AFC2FBF8B /* loopguard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = loopguard.swift; sourceTree = "<group>"; };
 		C07074DE2C33B9A000B86310 /* reports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = reports.swift; sourceTree = "<group>"; };
 		C07074E12C3489FA00B86310 /* pkginfolib.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pkginfolib.swift; sourceTree = "<group>"; };
 		C07074E42C34910F00B86310 /* osutils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = osutils.swift; sourceTree = "<group>"; };
@@ -965,6 +970,7 @@
 		C0AD961F2F3E58D80029A293 /* fileUtilsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = fileUtilsTests.swift; sourceTree = "<group>"; };
 		C0AD96202F3E58D80029A293 /* installationstateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = installationstateTests.swift; sourceTree = "<group>"; };
 		989224F6ED2705B59E0C095D /* sessionlogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = sessionlogTests.swift; sourceTree = "<group>"; };
+		31AC929FB8B60793344DBB50 /* loopguardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = loopguardTests.swift; sourceTree = "<group>"; };
 		C0AD96212F3E58D80029A293 /* keychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = keychainTests.swift; sourceTree = "<group>"; };
 		C0AD96222F3E58D80029A293 /* makepkginfolibTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = makepkginfolibTests.swift; sourceTree = "<group>"; };
 		C0AD96232F3E58D80029A293 /* manifestsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = manifestsTests.swift; sourceTree = "<group>"; };
@@ -1374,6 +1380,7 @@
 				C030A98E2C39C135007F0B34 /* munkihash.swift */,
 				C07074DB2C33AE5F00B86310 /* munkilog.swift */,
 				76EBE59182CA076FE2C4A28B /* sessionlog.swift */,
+				D7BB758E9F08483AFC2FBF8B /* loopguard.swift */,
 				C01364472C2F8EC0008DB215 /* munkirepo */,
 				C0D9C2A52C62C12E0019A067 /* munkistatus.swift */,
 				C07AED6D2C67DF4F00DE6119 /* network */,
@@ -1537,6 +1544,7 @@
 				C0AD961F2F3E58D80029A293 /* fileUtilsTests.swift */,
 				C0AD96202F3E58D80029A293 /* installationstateTests.swift */,
 				989224F6ED2705B59E0C095D /* sessionlogTests.swift */,
+				31AC929FB8B60793344DBB50 /* loopguardTests.swift */,
 				C0AD96212F3E58D80029A293 /* keychainTests.swift */,
 				C0AD96222F3E58D80029A293 /* makepkginfolibTests.swift */,
 				C0AD96232F3E58D80029A293 /* manifestsTests.swift */,
@@ -2389,6 +2397,7 @@
 				C0AD96362F3E58D80029A293 /* fileUtilsTests.swift in Sources */,
 				C0AD96372F3E58D80029A293 /* installationstateTests.swift in Sources */,
 				E7C2E1F09FABC523AD0CB1AA /* sessionlogTests.swift in Sources */,
+				01310FDF25EC545019F015FA /* loopguardTests.swift in Sources */,
 				C0AD96382F3E58D80029A293 /* keychainTests.swift in Sources */,
 				C0AD96392F3E58D80029A293 /* makepkginfolibTests.swift in Sources */,
 				C0AD963A2F3E58D80029A293 /* manifestsTests.swift in Sources */,
@@ -2442,6 +2451,7 @@
 				C0684E762DC7BEB10091E774 /* reports.swift in Sources */,
 				C0684E742DC7BE910091E774 /* munkilog.swift in Sources */,
 				1FF35DDC2414535BDE4CF8BF /* sessionlog.swift in Sources */,
+				059AD4D727203A556D917B11 /* loopguard.swift in Sources */,
 				C0684E8F2DC7E2F90091E774 /* installinfo.swift in Sources */,
 				C0684E7E2DC7C3850091E774 /* osutils.swift in Sources */,
 				C0684E7B2DC7BF720091E774 /* munkihash.swift in Sources */,
@@ -2527,6 +2537,7 @@
 				C0011CB82C7F86480004ED70 /* distributednotifications.swift in Sources */,
 				C07074DC2C33AE5F00B86310 /* munkilog.swift in Sources */,
 				9C46DB60CFBC269529C602E6 /* sessionlog.swift in Sources */,
+				47D0BD3AEEC07B2DE415651E /* loopguard.swift in Sources */,
 				C0D9C2B02C62D4120019A067 /* powermanager.swift in Sources */,
 				C07A6FB22C2B22D300090743 /* constants.swift in Sources */,
 				C0EC074E2EF4AE620051894F /* stringutils.swift in Sources */,
@@ -2614,6 +2625,7 @@
 				C06C213E2C88CACE0023E9D9 /* SignalHandler.swift in Sources */,
 				C07074DD2C33AE5F00B86310 /* munkilog.swift in Sources */,
 				7E73C5E0A53C08CFAA6B4A04 /* sessionlog.swift in Sources */,
+				9D2E6693AF5E8027F51642D8 /* loopguard.swift in Sources */,
 				C07A6FBF2C2B5AF400090743 /* constants.swift in Sources */,
 				C0C4091E2D86549600704005 /* keychain.swift in Sources */,
 				C030A9902C39C135007F0B34 /* munkihash.swift in Sources */,

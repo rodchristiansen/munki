@@ -162,6 +162,47 @@ struct makecatalogsTests {
     }
 }
 
+struct makecatalogsLoopFingerprintTests {
+    private func catalogItem(_ repo: ScratchRepo) async throws -> PlistDict? {
+        var maker = try await CatalogsMaker(repo: repo, options: MakeCatalogOptions(skipPkgCheck: true))
+        await maker.makecatalogs()
+        let data = try await repo.get("catalogs/production")
+        return try (readPlist(fromData: data) as? [PlistDict])?.first
+    }
+
+    @Test func catalogsCarryNothingForTheLoopGuard() async throws {
+        // the client works out an item's fingerprint itself, so the guard
+        // costs a repo nothing whether or not any client has it turned on
+        let repo = try ScratchRepo()
+        try repo.addPkginfo("Foo", catalogs: ["production"])
+        let item = try #require(try await catalogItem(repo))
+        #expect(item["loop_fingerprint"] == nil)
+        let pkginfoData = try await repo.get("pkgsinfo/Foo.plist")
+        let pkginfo = try #require(try readPlist(fromData: pkginfoData) as? PlistDict)
+        #expect(Set(item.keys) == Set(pkginfo.keys))
+    }
+
+    @Test func clientFingerprintFollowsThePkginfoThroughTheCatalog() async throws {
+        let repo = try ScratchRepo()
+        try repo.addPkginfo("Foo", catalogs: ["production"])
+        let first = try #require(try await catalogItem(repo))
+        // rebuilding the catalogs from an unchanged pkginfo changes nothing
+        let again = try #require(try await catalogItem(repo))
+        #expect(LoopGuard.catalogFingerprint(for: again) == LoopGuard.catalogFingerprint(for: first))
+        // a catalog stamped by another tool gives the same answer
+        var stamped = first
+        stamped["loop_fingerprint"] = LoopGuard.canonicalFingerprint(for: first)
+        #expect(LoopGuard.catalogFingerprint(for: stamped) == LoopGuard.catalogFingerprint(for: first))
+        // a changed pkginfo is a changed fingerprint
+        let pkginfoData = try await repo.get("pkgsinfo/Foo.plist")
+        var changed = try #require(try readPlist(fromData: pkginfoData) as? PlistDict)
+        changed["installcheck_script"] = "#!/bin/sh\nexit 1\n"
+        try plistToData(changed).write(to: URL(fileURLWithPath: repo.root + "/pkgsinfo/Foo.plist"))
+        let rebuilt = try #require(try await catalogItem(repo))
+        #expect(LoopGuard.catalogFingerprint(for: rebuilt) != LoopGuard.catalogFingerprint(for: first))
+    }
+}
+
 struct makecatalogsEmptyListingTests {
     @Test func noPkgsinfoWithExistingCatalogsChangesNothing() async throws {
         let repo = try ScratchRepo()

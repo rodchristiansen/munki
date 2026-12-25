@@ -75,6 +75,14 @@ struct MSUConfigOptions: ParsableArguments {
     @Flag(name: .long,
           help: "Clear 'bootstrapping' mode for managedsoftwareupdate and exit.")
     var clearBootstrapMode = false
+
+    @Flag(name: .long,
+          help: "Show items currently paused by the install-loop guard and exit.")
+    var loopStatus = false
+
+    @Option(name: .long,
+            help: ArgumentHelp("Clear the install-loop pause for an item (or 'all') and exit.", valueName: "name"))
+    var clearLoop: String?
 }
 
 struct MSUOtherOptions: ParsableArguments {

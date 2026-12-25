@@ -80,6 +80,63 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             print("Bootstrap mode cleared.")
             throw ExitCode(0)
         }
+        if configOptions.loopStatus {
+            printLoopStatus()
+            throw ExitCode(0)
+        }
+        if let target = configOptions.clearLoop {
+            try clearLoopSuppression(target)
+            throw ExitCode(0)
+        }
+    }
+
+    /// Prints what the install-loop guard knows about every item it has paused
+    private func printLoopStatus() {
+        let loopGuard = LoopGuard.shared
+        if loopGuard.disabled {
+            print("The install-loop guard is not enabled (LoopGuardEnabled preference).")
+        }
+        let suppressed = loopGuard.suppressedPackages()
+        if suppressed.isEmpty {
+            print("No items are currently paused by the install-loop guard.")
+            return
+        }
+        print("\(suppressed.count) item(s) currently paused:")
+        print("")
+        for entry in suppressed {
+            print(loopGuard.diagnosticInfo(name: entry.name))
+            print("")
+        }
+        print("Clear with: managedsoftwareupdate --clear-loop <name> or --clear-loop all")
+    }
+
+    /// Clears the install-loop pause for one item, or for every item
+    private func clearLoopSuppression(_ target: String) throws {
+        if target.trimmingCharacters(in: .whitespaces).isEmpty {
+            printStderr("--clear-loop needs an item name, or 'all'.")
+            throw ExitCode(-1)
+        }
+        // A running managedsoftwareupdate holds the guard's state in memory
+        // and writes it back, which would undo the clear.
+        if anotherManagedsoftwareupdateInstanceRunning() != nil {
+            printStderr("Another instance of managedsoftwareupdate is running. Try again when it has finished.")
+            throw ExitCode(-1)
+        }
+        let loopGuard = LoopGuard.shared
+        if loopGuard.disabled, !pathExists(loopGuard.statePath) {
+            // never enabled here: there is nothing to clear and nothing to write
+            print("The install-loop guard is not enabled (LoopGuardEnabled preference).")
+            return
+        }
+        if target.lowercased() == "all" {
+            let count = loopGuard.clearAll()
+            print("Cleared the install-loop pause for \(count) item(s).")
+        } else if loopGuard.clearLoop(name: target) {
+            print("Cleared the install-loop pause for '\(target)'.")
+        } else {
+            print("No install-loop history found for '\(target)'.")
+        }
+        loopGuard.writeReports()
     }
 
     /// Triggers an exit if another instance of managedsoftwareupdate is running
@@ -558,6 +615,8 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             "munkistatusoutput": otherOptions.munkistatusoutput,
             "munki_version": getVersion(),
         ])
+        LoopGuard.clientVersion = getVersion()
+        LoopGuard.shared.setCurrentSession(id: SessionLog.shared.sessionId)
 
         // install handlers for SIGINT and SIGTERM. These also close the
         // session, which would otherwise read as running until the next run.
@@ -629,6 +688,10 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
         reconfigureOptionsForInstall()
         await handleInstallTasks()
 
+        if !LoopGuard.shared.disabled {
+            // what the install-loop guard is holding, for the run report
+            Report.shared.record(LoopGuard.shared.writeReports().map(\.plist), to: "LoopSuppressed")
+        }
         display.majorStatus("Finishing...")
         await doFinishingTasks()
         SessionLog.shared.end(report: Report.shared.report)
