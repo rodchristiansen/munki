@@ -23,7 +23,8 @@
 //  The guard is off unless the LoopGuardEnabled preference is true: some
 //  items are written to install on every run (a nopkg item whose
 //  installcheck_script always exits 0, for example), and to the guard those
-//  are indistinguishable from a loop.
+//  are indistinguishable from a loop. Such an item is marked with the pkginfo
+//  key "recurring" to exempt it; see isExempt().
 //
 //  Licensed under the Apache License, Version 2.0 (the "License");
 //  you may not use this file except in compliance with the License.
@@ -298,11 +299,27 @@ final class LoopGuard {
     static func checkInfo(for pkginfo: PlistDict) -> PlistDict {
         var info = PlistDict()
         for key in ["name", "version", "installs", "receipts", "installcheck_script", "version_script",
-                    "installer_type", "OnDemand", "display_name"]
+                    "installer_type", "OnDemand", "recurring", "display_name"]
         {
             if let value = pkginfo[key] { info[key] = value }
         }
         return info
+    }
+
+    // MARK: Exemptions
+
+    /// Whether an item installs repeatedly by design, and so is never
+    /// counted, checked after an install, or held.
+    ///
+    /// An OnDemand item installs every time it is requested and is never
+    /// considered installed. A recurring item keeps its normal status checks,
+    /// which are expected to ask for another install run after run: an
+    /// idempotent maintenance task whose installcheck_script reports work
+    /// whenever there is some, or always. The recurring key changes nothing
+    /// about whether or when an item installs; it only tells the guard that
+    /// the repeats are intended. Both keys must be a boolean true.
+    static func isExempt(_ item: PlistDict) -> Bool {
+        return item["OnDemand"] as? Bool == true || item["recurring"] as? Bool == true
     }
 
     // MARK: Sessions
@@ -408,10 +425,11 @@ final class LoopGuard {
     }
 
     /// Drops an active suppression (or pending-restart hold) for an item that
-    /// now reads as installed. A pause exists to stop an item that keeps asking
-    /// to install; once it stops asking, the pause has done its job and keeping
-    /// it -- and reporting it for the rest of the window -- only says a problem
-    /// exists where none does. Returns true when something was cleared.
+    /// now reads as installed, or that has since been marked as exempt. A pause
+    /// exists to stop an item that keeps asking to install; once it stops
+    /// asking, the pause has done its job and keeping it -- and reporting it
+    /// for the rest of the window -- only says a problem exists where none
+    /// does. Returns true when something was cleared.
     @discardableResult
     func noteConverged(name: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
