@@ -120,3 +120,39 @@ struct fetchErrorNotFoundTests {
         #expect(!FetchError.fileSystem("Could not move file").isNotFound)
     }
 }
+
+struct httpsOnlyHeaderTests {
+    private let configured = ["Authorization: Basic foobarbaz", "not a header"]
+
+    private func request(_ url: String, httpsOnly: [String]) -> NSMutableURLRequest {
+        let gurl = Gurl(options: GurlOptions(url: url, destinationPath: "/tmp/unused",
+                                             httpsOnlyHeaders: httpsOnly))
+        let request = NSMutableURLRequest(url: URL(string: url)!)
+        request.setValue("Basic foobarbaz", forHTTPHeaderField: "Authorization")
+        request.setValue("munki", forHTTPHeaderField: "User-Agent")
+        gurl.removeHTTPSOnlyHeaders(from: request)
+        return request
+    }
+
+    @Test func offByDefault() {
+        #expect(httpsOnlyHeaderNames(configured, enabled: false) == [])
+        let sent = request("http://munki/repo", httpsOnly: [])
+        #expect(sent.value(forHTTPHeaderField: "Authorization") == "Basic foobarbaz")
+    }
+
+    @Test func namesOnlyTheConfiguredHeaders() {
+        #expect(httpsOnlyHeaderNames(configured, enabled: true) == ["Authorization"])
+        #expect(httpsOnlyHeaderNames(nil, enabled: true) == [])
+    }
+
+    @Test func withheldFromPlainHTTP() {
+        let sent = request("http://munki/repo", httpsOnly: ["authorization"])
+        #expect(sent.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(sent.value(forHTTPHeaderField: "User-Agent") == "munki")
+    }
+
+    @Test func sentOverHTTPS() {
+        let sent = request("HTTPS://munki/repo", httpsOnly: ["Authorization"])
+        #expect(sent.value(forHTTPHeaderField: "Authorization") == "Basic foobarbaz")
+    }
+}

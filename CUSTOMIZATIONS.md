@@ -69,6 +69,13 @@ arrive as `.connection`, but with SSL error codes rather than NSURLError codes.
 Only the six NSURLError connectivity codes are treated as transient; anything
 unrecognised keeps warning.
 
+### Custom headers over https only
+
+`AdditionalHttpHeadersHttpsOnly` (boolean preference, off by default). When on,
+the headers in `AdditionalHttpHeaders` are left off any request that is not
+https, redirects included. A repo served over plain http that needs those headers
+will then refuse the requests.
+
 ### 3. Branding Assets
 **Location:** `code/apps/Managed Software Center/`  
 **Documentation:** [`code/apps/Managed Software Center/customizations.md`](code/apps/Managed%20Software%20Center/customizations.md)

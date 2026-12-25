@@ -31,6 +31,7 @@ struct GurlOptions {
     var url: String
     var destinationPath: String
     var additionalHeaders: [String: String]?
+    var httpsOnlyHeaders: [String] = [] // names never sent over plain http
     var username: String?
     var password: String?
     var followRedirects: String = "none"
@@ -88,6 +89,7 @@ class Gurl: NSObject, URLSessionDelegate, URLSessionTaskDelegate, URLSessionData
                 request.setValue(value, forHTTPHeaderField: header)
             }
         }
+        removeHTTPSOnlyHeaders(from: request)
 
         // does the file already exist? See if we can resume a partial download
         if options.canResume,
@@ -135,6 +137,17 @@ class Gurl: NSObject, URLSessionDelegate, URLSessionTaskDelegate, URLSessionData
         if let task = session?.dataTask(with: request as URLRequest) {
             self.task = task
             task.resume()
+        }
+    }
+
+    /// Removes the https-only headers from a request that is not https
+    func removeHTTPSOnlyHeaders(from request: NSMutableURLRequest) {
+        if request.url?.scheme?.lowercased() == "https" {
+            return
+        }
+        for header in options.httpsOnlyHeaders where request.value(forHTTPHeaderField: header) != nil {
+            options.log("Not sending header \(header) over an unencrypted connection")
+            request.setValue(nil, forHTTPHeaderField: header)
         }
     }
 
@@ -378,6 +391,10 @@ class Gurl: NSObject, URLSessionDelegate, URLSessionTaskDelegate, URLSessionData
         newRequest request: URLRequest,
         completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
+        // a redirect carries our headers along, maybe to plain http
+        let redirected = (request as NSURLRequest).mutableCopy() as! NSMutableURLRequest
+        removeHTTPSOnlyHeaders(from: redirected)
+        let request = redirected as URLRequest
         guard let newURL = request.url else {
             // deny the redirect
             completionHandler(nil)
