@@ -91,7 +91,13 @@ func describePlistValue(_ value: Any?) -> String {
     case is Data: return "data"
     case is Date: return "a date"
     case let number as NSNumber:
-        return CFGetTypeID(number) == CFBooleanGetTypeID() ? "a boolean" : "a number"
+        #if canImport(Darwin)
+            return CFGetTypeID(number) == CFBooleanGetTypeID() ? "a boolean" : "a number"
+        #else
+            // no CoreFoundation type IDs off Darwin; there a boolean is the
+            // only number with the "c" encoding
+            return String(cString: number.objCType) == "c" ? "a boolean" : "a number"
+        #endif
     default: return "an unknown type"
     }
 }

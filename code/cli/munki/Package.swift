@@ -7,6 +7,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.5.0"),
         .package(url: "https://github.com/apple/swift-crypto.git", from: "3.0.0"),
+        .package(url: "https://github.com/jpsim/Yams.git", from: "6.4.1"),
     ],
     targets: [
         .executableTarget(
@@ -14,6 +15,7 @@ let package = Package(
             dependencies: [
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
                 .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
+                .product(name: "Yams", package: "Yams"),
             ],
             path: ".",
             exclude: [
@@ -84,7 +86,6 @@ let package = Package(
                 "shared/utils/pkgutils.swift",
                 "shared/utils/scriptutils.swift",
                 "shared/utils/tempfileutils.swift",
-                "shared/utils/versionutils.swift",
                 "shared/xattr.swift",
                 "Package.resolved",
             ],
@@ -92,6 +93,7 @@ let package = Package(
                 "makecatalogs/makecatalogs.swift",
                 "shared/admin/makecatalogslib.swift",
                 "shared/admin/admincommon.swift",
+                "shared/admin/catalognames.swift",
                 "shared/munkirepo/RepoProtocol.swift",
                 "shared/munkirepo/FileRepo.swift",
                 "shared/munkirepo/GitFileRepo.swift",
@@ -103,6 +105,9 @@ let package = Package(
                 "shared/utils/stderrout.swift",
                 "shared/utils/stringutils.swift",
                 "shared/utils/dictutils.swift",
+                "shared/utils/versionutils.swift",
+                "shared/utils/yamlutils.swift",
+                "shared/loopguard.swift",
                 "shared/munkihash.swift",
                 "shared/version.swift",
                 "shared/constants.swift",

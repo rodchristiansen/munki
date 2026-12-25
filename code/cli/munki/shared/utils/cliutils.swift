@@ -601,12 +601,12 @@ class AsyncProcessRunner {
             results.failureDetail.append("ERROR: \(task.executableURL?.path ?? "") timed out after \(limit) seconds")
             let target = leadsGroup ? -pid : pid
             let noSignal: Int32 = 0 // only asks whether anything is still there
-            Darwin.kill(target, SIGTERM)
+            kill(target, SIGTERM)
             let killTime = get_uptime() + grace
-            while task.isRunning || Darwin.kill(target, noSignal) == 0, get_uptime() < killTime {
+            while task.isRunning || kill(target, noSignal) == 0, get_uptime() < killTime {
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
-            Darwin.kill(target, SIGKILL)
+            kill(target, SIGKILL)
             // a process in uninterruptible sleep may not die; don't wait forever
             let giveUpTime = get_uptime() + 5
             while task.isRunning, get_uptime() < giveUpTime {
