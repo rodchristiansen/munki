@@ -92,6 +92,24 @@ struct httpsOnlyHeaderTests {
         #expect(allowed == ["User-Agent": DEFAULT_USER_AGENT])
     }
 
+    /// A value middleware sets for an https-only header is withheld as well,
+    /// whatever case it uses for the name; headers it adds under other names are sent
+    @Test func withholdsMiddlewareValuesForCustomHeaderNamesOverHttp() async throws {
+        var headers = headerDictFromList(customHeaders)
+        headers["Authorization"] = nil
+        headers["authorization"] = "Bearer set-by-middleware"
+        headers["X-Middleware"] = "added-by-middleware"
+        let allowed = headersAllowed(
+            headers,
+            httpsOnly: httpsOnlyHeaderNames(customHeaders),
+            for: URL(string: "http://munki.example.com/repo/catalogs/all")
+        )
+        #expect(allowed == [
+            "User-Agent": DEFAULT_USER_AGENT,
+            "X-Middleware": "added-by-middleware",
+        ])
+    }
+
     /// Scheme and header name matching are case-insensitive
     @Test func matchingIsCaseInsensitive() async throws {
         let allowed = headersAllowed(
