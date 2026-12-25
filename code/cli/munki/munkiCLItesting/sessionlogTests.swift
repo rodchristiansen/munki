@@ -43,6 +43,31 @@ private struct TestRoot {
         try String(contentsOfFile: "\(path)/\(relativePath)", encoding: .utf8)
             .split(separator: "\n").map(String.init)
     }
+
+    /// A whole number of seconds, so that it survives being written and read back
+    static let twoHoursAgo = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down) - 7200)
+
+    /// Writes a session.json as an earlier run would have left it
+    func writeSession(
+        id: String,
+        status: String = "running",
+        startTime: Date = twoHoursAgo,
+        processID: Int? = 1
+    ) throws -> String {
+        let dir = "\(logsDir)/\(id.prefix(10))/\(id.dropFirst(11))"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        var environment = [String: JSONValue]()
+        if let processID {
+            environment["process_id"] = .int(processID)
+        }
+        let session = SessionRecord(
+            sessionId: id, startTime: startTime, endTime: nil, runType: "auto",
+            status: status, durationSeconds: nil, summary: SessionSummary(),
+            environment: environment, warningItems: [], errorItems: []
+        )
+        try SessionLog.prettyEncoder.encode(session).write(to: URL(fileURLWithPath: "\(dir)/session.json"))
+        return dir
+    }
 }
 
 private func jsonObject(_ line: String) throws -> [String: Any] {
@@ -371,5 +396,108 @@ struct SessionLogTests {
         #expect(!SessionLog.isTimeDirectory("1403_"))
         #expect(!SessionLog.isTimeDirectory("1403_10"))
         #expect(!SessionLog.isTimeDirectory(""))
+    }
+}
+
+struct AbandonedSessionTests {
+    @Test func sessionWhoseProcessIsGoneIsClosedAsAborted() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        let start = TestRoot.twoHoursAgo
+        let dir = try root.writeSession(id: "2026-03-05-0902", startTime: start, processID: 4242)
+        let lastLogged = start.addingTimeInterval(95)
+        FileManager.default.createFile(atPath: "\(dir)/run.log", contents: Data("line\n".utf8))
+        try FileManager.default.setAttributes([.modificationDate: lastLogged], ofItemAtPath: "\(dir)/run.log")
+        var event = SessionEvent(eventType: "install", status: "started", message: "Installing Slack")
+        event.packageName = "Slack"
+        try SessionLog.compactEncoder.encode(event).write(to: URL(fileURLWithPath: "\(dir)/events.jsonl"))
+
+        var checked = [Int32]()
+        let closed = SessionLog.closeAbandonedSessions(in: root.logsDir, detectedBy: "2026-03-05-1002") { pid, _ in
+            checked.append(pid)
+            return false
+        }
+        #expect(closed == ["2026-03-05-0902"])
+        #expect(checked == [4242])
+
+        let session = try #require(SessionLog.readSessionRecord(in: dir))
+        #expect(session.status == "aborted")
+        #expect(session.durationSeconds == 95)
+        let endTime = try #require(session.endTime)
+        #expect(abs(endTime.timeIntervalSince(lastLogged)) < 1)
+        #expect(session.environment["aborted_reason"] == .string("Session did not finish; last event was for Slack"))
+        #expect(session.environment["aborted_detected_by"] == .string("2026-03-05-1002"))
+        #expect(session.environment["process_id"] == .int(4242))
+
+        // nothing left to close
+        #expect(SessionLog.closeAbandonedSessions(in: root.logsDir, detectedBy: "x") { _, _ in false }.isEmpty)
+    }
+
+    @Test func sessionWithNoLogsOrProcessIDIsStillClosed() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        let dir = try root.writeSession(id: "2026-03-05-0902", processID: nil)
+        let closed = SessionLog.closeAbandonedSessions(in: root.logsDir, detectedBy: "2026-03-05-1002") { _, _ in true }
+        #expect(closed == ["2026-03-05-0902"])
+        let session = try #require(SessionLog.readSessionRecord(in: dir))
+        #expect(session.status == "aborted")
+        #expect(session.endTime == session.startTime)
+        #expect(session.durationSeconds == 0)
+        #expect(session.environment["aborted_reason"] == .string("Session did not finish"))
+    }
+
+    @Test func runningAndFinishedSessionsAreLeftAlone() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        let running = try root.writeSession(id: "2026-03-05-0902")
+        let finished = try root.writeSession(id: "2026-03-05-0802", status: "completed")
+        let closed = SessionLog.closeAbandonedSessions(in: root.logsDir, detectedBy: "2026-03-05-1002") { _, _ in true }
+        #expect(closed.isEmpty)
+        #expect(SessionLog.readSessionRecord(in: running)?.status == "running")
+        #expect(SessionLog.readSessionRecord(in: finished)?.status == "completed")
+    }
+
+    @Test func processIsRunningAllowsForExitedProcessesAndReusedPIDs() throws {
+        let ourPID = ProcessInfo.processInfo.processIdentifier
+        #expect(SessionLog.processIsRunning(pid: ourPID, startedBy: Date()))
+        // a process with our pid that started after the given date is not the same process
+        #expect(!SessionLog.processIsRunning(pid: ourPID, startedBy: Date(timeIntervalSince1970: 0)))
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try process.run()
+        process.waitUntilExit()
+        #expect(!SessionLog.processIsRunning(pid: process.processIdentifier, startedBy: Date()))
+    }
+
+    @Test func startClosesAnEarlierSessionThatNeverFinished() throws {
+        let root = try TestRoot()
+        defer { root.remove() }
+        // a session that is still in progress (it belongs to this process)
+        let inProgress = SessionLog(baseDir: root.path)
+        inProgress.start(runType: "auto")
+        // a session whose process has exited
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try process.run()
+        process.waitUntilExit()
+        // (dated yesterday, so that it is not old enough to be removed)
+        let yesterday = SessionLog.dayFormatter.string(from: Date(timeIntervalSinceNow: -86400))
+        let abandonedID = "\(yesterday)-0902"
+        let abandoned = try root.writeSession(id: abandonedID, processID: Int(process.processIdentifier))
+
+        let log = SessionLog(baseDir: root.path)
+        log.start(runType: "auto")
+        #expect(SessionLog.readSessionRecord(in: abandoned)?.status == "aborted")
+        #expect(SessionLog.readSessionRecord(in: abandoned)?.environment["aborted_detected_by"] == .string(log.sessionId))
+        #expect(SessionLog.readSessionRecord(in: inProgress.sessionDir)?.status == "running")
+        let relativeDir = String(log.sessionDir.dropFirst(root.path.count + 1))
+        log.end()
+        #expect(try root.lines("\(relativeDir)/run.log").contains {
+            $0.contains("WARN  Session \(abandonedID) never finished; closed it as aborted")
+        })
+        let sessions = try #require(try root.json("reports/sessions.json") as? [[String: Any]])
+        #expect(sessions.contains { $0["session_id"] as? String == abandonedID && $0["status"] as? String == "aborted" })
+        inProgress.end()
     }
 }

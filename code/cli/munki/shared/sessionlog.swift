@@ -71,7 +71,7 @@ struct SessionRecord: Codable {
     var startTime: Date
     var endTime: Date?
     var runType: String
-    /// running, completed, partial_failure or failed
+    /// running, completed, partial_failure, failed or aborted
     var status: String
     var durationSeconds: Int?
     var summary: SessionSummary
@@ -266,9 +266,9 @@ final class SessionLog {
 
     // MARK: Lifecycle
 
-    /// Opens the session: removes expired sessions, then creates this
-    /// session's directory, log files and initial session.json. Returns the
-    /// session id.
+    /// Opens the session: removes expired sessions, closes any earlier
+    /// session that never finished, then creates this session's directory,
+    /// log files and initial session.json. Returns the session id.
     @discardableResult
     func start(runType: String, metadata: [String: Any] = [:]) -> String {
         lock.lock()
@@ -295,6 +295,7 @@ final class SessionLog {
         let id = "\(dayName)-\(dirName)"
 
         Self.pruneOldSessions(in: logsDir, now: now)
+        let abandoned = Self.closeAbandonedSessions(in: logsDir, detectedBy: id)
 
         sessionId = id
         sessionDir = (dayDir as NSString).appendingPathComponent(dirName)
@@ -328,6 +329,9 @@ final class SessionLog {
         writeSessionRecord()
         writeLine("INFO", "Session started: \(id)")
         writeLine("INFO", "Run type: \(runType)")
+        for session in abandoned {
+            writeLine("WARN", "Session \(session) never finished; closed it as aborted")
+        }
         return id
     }
 
@@ -811,6 +815,60 @@ extension SessionLog {
                 try? filemanager.removeItem(atPath: (logsDir as NSString).appendingPathComponent(entry))
             }
         }
+    }
+
+    /// A run that is killed, or cut short when the machine sleeps or shuts
+    /// down, never closes its session, which would otherwise read as
+    /// "running" forever. This closes each such session whose process is
+    /// gone as "aborted", ending when it last logged anything, and returns
+    /// the ids of the sessions it closed.
+    @discardableResult
+    static func closeAbandonedSessions(
+        in logsDir: String,
+        detectedBy sessionId: String,
+        isRunning: (_ pid: Int32, _ startedBy: Date) -> Bool = processIsRunning
+    ) -> [String] {
+        var closed = [String]()
+        for dir in allSessionDirs(logsDir: logsDir).prefix(sessionsInReport) {
+            guard var session = readSessionRecord(in: dir), session.status == "running" else { continue }
+            if case let .int(pid)? = session.environment["process_id"],
+               let pid = Int32(exactly: pid),
+               isRunning(pid, session.startTime)
+            {
+                continue
+            }
+            let runLog = (dir as NSString).appendingPathComponent("run.log")
+            let lastLogged = (try? FileManager.default.attributesOfItem(atPath: runLog))?[.modificationDate] as? Date
+            let endTime = max(lastLogged ?? session.startTime, session.startTime)
+            var reason = "Session did not finish"
+            if let item = readEvents(in: dir).last?.packageName {
+                reason += "; last event was for \(item)"
+            }
+            session.status = "aborted"
+            session.endTime = endTime
+            session.durationSeconds = Int(endTime.timeIntervalSince(session.startTime))
+            session.summary.warnings = session.warningItems.count
+            session.summary.errors = session.errorItems.count
+            session.environment["aborted_reason"] = .string(reason)
+            session.environment["aborted_detected_by"] = .string(sessionId)
+            write(session, to: (dir as NSString).appendingPathComponent("session.json"))
+            closed.append(session.sessionId)
+        }
+        return closed
+    }
+
+    /// True if pid is a running process that started no later than date.
+    /// (A process that started later is another one reusing the pid.)
+    static func processIsRunning(pid: Int32, startedBy date: Date) -> Bool {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0) == 0, size > 0 else {
+            return false
+        }
+        let started = info.kp_proc.p_starttime
+        let startTime = Date(timeIntervalSince1970: Double(started.tv_sec) + Double(started.tv_usec) / 1_000_000)
+        return startTime <= date
     }
 
     static func readSessionRecord(in sessionDir: String) -> SessionRecord? {
