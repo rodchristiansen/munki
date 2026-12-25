@@ -533,7 +533,11 @@ func processManifest(
     // from the catalog and the one line that matters -- the failed catalog
     // download, already logged as an error -- is buried under one warning per
     // item. A Mac that loses its connection mid-download produced 40 of them.
-    if !catalogList.contains(where: { Catalogs.shared.list().contains($0) }) {
+    // default_installs and featured_items are lists of names that are not
+    // looked up in the catalogs, so those are processed regardless.
+    if !["default_installs", "featured_items"].contains(key),
+       !catalogList.contains(where: { Catalogs.shared.list().contains($0) })
+    {
         display.warning("Skipping \(displayName): none of its catalogs (\(catalogList.joined(separator: ", "))) are available this run.")
         return
     }
