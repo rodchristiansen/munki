@@ -559,10 +559,15 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             "munki_version": getVersion(),
         ])
 
-        // install handlers for SIGINT and SIGTERM
-        let sigintSrc = installSignalHandler(SIGINT, logger: MunkiLogger.standard)
+        // install handlers for SIGINT and SIGTERM. These also close the
+        // session, which would otherwise read as running until the next run.
+        let sigintSrc = installSignalHandler(SIGINT, logger: MunkiLogger.standard) {
+            SessionLog.shared.abandon(reason: "Run interrupted by SIGINT", interrupted: true)
+        }
         sigintSrc.activate()
-        let sigtermSrc = installSignalHandler(SIGTERM, logger: MunkiLogger.standard)
+        let sigtermSrc = installSignalHandler(SIGTERM, logger: MunkiLogger.standard) {
+            SessionLog.shared.abandon(reason: "Run interrupted by SIGTERM", interrupted: true)
+        }
         sigtermSrc.activate()
 
         munkiLog("### Starting managedsoftwareupdate run: \(runtype) ###")
