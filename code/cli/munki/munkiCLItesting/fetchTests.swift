@@ -16,6 +16,7 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 
+import Foundation
 import Testing
 
 struct headerDictFromListTests {
@@ -46,5 +47,57 @@ struct headerDictFromListTests {
         let headers = ["Referer: https://foo.com"]
         let headerDict = headerDictFromList(headers)
         #expect(headerDict["Referer"] == "https://foo.com")
+    }
+}
+
+struct transientNetworkFailureTests {
+    @Test(arguments: [
+        NSURLErrorTimedOut,
+        NSURLErrorCannotFindHost,
+        NSURLErrorCannotConnectToHost,
+        NSURLErrorNetworkConnectionLost,
+        NSURLErrorDNSLookupFailed,
+        NSURLErrorNotConnectedToInternet,
+    ])
+    func connectivityErrorsAreTransient(errorCode: Int) {
+        let error = FetchError.connection(errorCode: errorCode, description: "")
+        #expect(error.isTransientNetworkFailure)
+    }
+
+    /// Other connection errors, including TLS failures, are not transient
+    @Test(arguments: [
+        -1, // invalid URL
+        0,
+        NSURLErrorCancelled,
+        NSURLErrorBadURL,
+        NSURLErrorSecureConnectionFailed,
+        NSURLErrorServerCertificateUntrusted,
+        NSURLErrorClientCertificateRejected,
+        NSURLErrorCannotWriteToFile,
+        -9807, // errSSLXCertChainInvalid
+    ])
+    func otherConnectionErrorsAreNotTransient(errorCode: Int) {
+        let error = FetchError.connection(errorCode: errorCode, description: "")
+        #expect(!error.isTransientNetworkFailure)
+    }
+
+    /// Only connection errors can be transient, whatever the code
+    @Test func otherErrorTypesAreNotTransient() {
+        let code = NSURLErrorTimedOut
+        #expect(!FetchError.download(errorCode: code, description: "").isTransientNetworkFailure)
+        #expect(!FetchError.http(errorCode: code, description: "").isTransientNetworkFailure)
+        #expect(!FetchError.http(errorCode: 503, description: "").isTransientNetworkFailure)
+        #expect(!FetchError.fileSystem("").isTransientNetworkFailure)
+        #expect(!FetchError.verification.isTransientNetworkFailure)
+    }
+
+    /// The description plays no part in the classification
+    @Test func descriptionIsIgnored() {
+        let description = "The request timed out."
+        #expect(!FetchError.download(errorCode: -1, description: description).isTransientNetworkFailure)
+        #expect(!FetchError.connection(errorCode: -1, description: description).isTransientNetworkFailure)
+        #expect(FetchError.connection(
+            errorCode: NSURLErrorTimedOut, description: "Insufficient disk space"
+        ).isTransientNetworkFailure)
     }
 }

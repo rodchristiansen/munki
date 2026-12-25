@@ -35,6 +35,31 @@ enum FetchError: Error {
     case verification
 }
 
+extension FetchError {
+    /// NSURLError codes that indicate a transient connectivity problem
+    static let transientNetworkErrorCodes: Set<Int> = [
+        NSURLErrorTimedOut, // -1001
+        NSURLErrorCannotFindHost, // -1003
+        NSURLErrorCannotConnectToHost, // -1004
+        NSURLErrorNetworkConnectionLost, // -1005
+        NSURLErrorDNSLookupFailed, // -1006
+        NSURLErrorNotConnectedToInternet, // -1009
+    ]
+
+    /// True if the fetch failed because of a transient connectivity problem,
+    /// such as a computer that went to sleep, changed networks or lost its
+    /// connection during a download. Trying again later should succeed.
+    ///
+    /// This is decided by the error code and never by the description:
+    /// failures such as insufficient disk space are thrown as
+    /// .download(errorCode: -1, ...) and TLS failures as .connection with an
+    /// SSL error code; those are not transient.
+    var isTransientNetworkFailure: Bool {
+        guard case let .connection(errorCode, _) = self else { return false }
+        return FetchError.transientNetworkErrorCodes.contains(errorCode)
+    }
+}
+
 extension FetchError: LocalizedError {
     var errorDescription: String? {
         switch self {
