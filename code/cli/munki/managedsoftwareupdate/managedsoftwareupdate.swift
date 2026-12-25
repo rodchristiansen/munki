@@ -269,6 +269,7 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
         // was unavailable. We need to revisit this and define additional
         // update check results.
         recordUpdateCheckResult(.checkDidntStart)
+        SessionLog.shared.abandon(reason: "Run aborted by preflight script: \(result)")
         // tell status app we're done sending status
         munkiStatusQuit()
         throw ExitCode(EXIT_STATUS_PREFLIGHT_FAILURE)
@@ -549,6 +550,14 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
         configureDisplayOptions()
         await doCleanupTasks(runType: runtype)
         initializeReport()
+        SessionLog.shared.start(runType: runtype, metadata: [
+            "check_only": commonOptions.checkOnly,
+            "install_only": commonOptions.installOnly,
+            "auto": otherOptions.auto,
+            "verbosity": commonOptions.verbose,
+            "munkistatusoutput": otherOptions.munkistatusoutput,
+            "munki_version": getVersion(),
+        ])
 
         // install handlers for SIGINT and SIGTERM
         let sigintSrc = installSignalHandler(SIGINT, logger: MunkiLogger.standard)
@@ -616,7 +625,11 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
         await handleInstallTasks()
 
         display.majorStatus("Finishing...")
-        await doFinishingTasks(runtype: runtype)
+        await doFinishingTasks()
+        SessionLog.shared.end(report: Report.shared.report)
+        // postflight runs once the session reports are written, so that it
+        // finds this run's reports and not the previous run's
+        await runPostflight(runtype: runtype)
         sendDockUpdateNotification()
         sendEndedNotification()
 

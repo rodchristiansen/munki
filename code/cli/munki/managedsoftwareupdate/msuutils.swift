@@ -493,7 +493,7 @@ func startLogoutHelper() {
 }
 
 /// A collection of tasks to do as we finish up
-func doFinishingTasks(runtype: String = "") async {
+func doFinishingTasks() async {
     // finish our report
     let endTime = Date()
     Report.shared.record(endTime, to: "EndTime")
@@ -516,8 +516,10 @@ func doFinishingTasks(runtype: String = "") async {
 
     // save application inventory data
     saveAppData()
+}
 
-    // run the Munki postflight script if it exists
+/// Runs the Munki postflight script if it exists
+func runPostflight(runtype: String = "") async {
     // if runtype is not defined -- we're being called by osinstall
     let postflightRuntype: String = if !runtype.isEmpty {
         runtype

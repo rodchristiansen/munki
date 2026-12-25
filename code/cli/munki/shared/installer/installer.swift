@@ -303,6 +303,8 @@ func installWithInstallInfo(
         let displayName = item.getString(for: "display_name", fallback: itemName)
         let versionToInstall = item.getString(for: "version_to_install")
         let installerType = item.getString(for: "installer_type", fallback: "pkg_install")
+        SessionLog.shared.beginItem(name: itemName, version: versionToInstall, displayName: displayName)
+        defer { SessionLog.shared.endItem() }
 
         if installerType == "startosinstall" {
             skippedInstalls.append(item)
@@ -346,6 +348,7 @@ func installWithInstallInfo(
 
         // Attempt actual install
         display.majorStatus("Installing \(displayName) (\(itemIndex) of \(installList.count))")
+        SessionLog.shared.logInstallStarted(name: itemName, version: versionToInstall, message: "Installing \(displayName)")
         let (retcode, restartNeededForThisItem) = await installItem(item)
         restartFlag = restartFlag || restartNeededForThisItem
 
@@ -367,6 +370,7 @@ func installWithInstallInfo(
             logMessage += "FAILED with return code: \(retcode)"
         }
         munkiLog(logMessage, logFile: "Install.log")
+        SessionLog.shared.logInstallResult(name: itemName, version: versionToInstall, message: logMessage, retcode: retcode)
 
         // Calculate install duration; note, if a machine is put to sleep
         // during the install this time may be inaccurate.
@@ -598,6 +602,9 @@ func processRemovals(
     for item in removalList {
         let itemName = item.getString(for: "name", fallback: "<unknown>")
         let displayName = item.getString(for: "display_name", fallback: itemName)
+        let installedVersion = item.getString(for: "installed_version")
+        SessionLog.shared.beginItem(name: itemName, version: installedVersion, displayName: displayName)
+        defer { SessionLog.shared.endItem() }
         index += 1
 
         if onlyUnattended {
@@ -649,8 +656,14 @@ func processRemovals(
 
         // now actually attempt to uninstall the item!
         display.majorStatus("Removing \(displayName) (\(index) of \(removalList.count))")
+        SessionLog.shared.logInstallStarted(name: itemName, version: installedVersion, uninstall: true, message: "Removing \(displayName)")
         let (retcode, restartForThisItem) = await uninstallItem(item)
         restartFlag = restartFlag || restartForThisItem
+        SessionLog.shared.logInstallResult(
+            name: itemName, version: installedVersion, uninstall: true,
+            message: "Removal of \(displayName): " + (retcode == 0 ? "SUCCESSFUL" : "FAILED with return code: \(retcode)"),
+            retcode: retcode
+        )
 
         // log removal success/failure
         if retcode == 0 {
