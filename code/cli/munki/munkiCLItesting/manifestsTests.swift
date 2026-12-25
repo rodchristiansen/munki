@@ -425,7 +425,7 @@ struct manifestsTests {
     /// Test that manifests naming an item are recorded once each, in the
     /// order seen, under the item's name without any version
     @Test func recordSourceManifestKeepsOrderWithoutDuplicates() {
-        var installInfo = PlistDict()
+        var table = SourceManifestTable()
         for (manifest, item) in [
             ("site_default", "Firefox"),
             ("design", "Firefox-125.0"),
@@ -433,35 +433,34 @@ struct manifestsTests {
             ("design", "apps/GoogleChrome"),
         ] {
             recordSourceManifest(
-                manifest, forItem: item, manifestKey: "managed_installs", installInfo: &installInfo
+                manifest, forItem: item, manifestKey: "managed_installs", in: &table
             )
         }
         recordSourceManifest(
-            "updates", forItem: "Firefox", manifestKey: "managed_updates", installInfo: &installInfo
+            "updates", forItem: "Firefox", manifestKey: "managed_updates", in: &table
         )
         recordSourceManifest(
-            "cleanup", forItem: "Firefox", manifestKey: "managed_uninstalls", installInfo: &installInfo
+            "cleanup", forItem: "Firefox", manifestKey: "managed_uninstalls", in: &table
         )
-        let table = installInfo["source_manifests"] as? [String: [String: [String]]]
-        #expect(table?["managed_installs"]?["Firefox"] == ["site_default", "design", "updates"])
-        #expect(table?["managed_installs"]?["GoogleChrome"] == ["design"])
-        #expect(table?["removals"]?["Firefox"] == ["cleanup"])
+        #expect(table["managed_installs"]?["Firefox"] == ["site_default", "design", "updates"])
+        #expect(table["managed_installs"]?["GoogleChrome"] == ["design"])
+        #expect(table["removals"]?["Firefox"] == ["cleanup"])
     }
 
     /// Test that manifest keys without item entries record nothing
     @Test func recordSourceManifestIgnoresKeysWithoutEntries() {
-        var installInfo = PlistDict()
+        var table = SourceManifestTable()
         for key in ["default_installs", "featured_items", "catalogs"] {
             recordSourceManifest(
-                "site_default", forItem: "Firefox", manifestKey: key, installInfo: &installInfo
+                "site_default", forItem: "Firefox", manifestKey: key, in: &table
             )
         }
-        #expect(installInfo.isEmpty)
+        #expect(table.isEmpty)
     }
 
     /// Test that recorded manifests are added to the matching entries only,
     /// that items no manifest named are left alone, and that nothing else
-    /// in installInfo changes
+    /// in installInfo changes: in particular, no top-level key is added
     @Test func addSourceManifestsAnnotatesNamedEntriesOnly() {
         let managedInstallEntries: [PlistDict] = [
             ["name": "Firefox", "installed": false, "requires": ["FirefoxHelper"]],
@@ -482,23 +481,25 @@ struct manifestsTests {
             "managed_updates": ["Firefox"],
             "processed_installs": ["FirefoxHelper", "Firefox"],
         ]
+        let originalKeys = Set(installInfo.keys)
+        var table = SourceManifestTable()
         recordSourceManifest(
-            "site_default", forItem: "Firefox", manifestKey: "managed_installs", installInfo: &installInfo
+            "site_default", forItem: "Firefox", manifestKey: "managed_installs", in: &table
         )
         recordSourceManifest(
-            "SelfServeManifest", forItem: "Firefox", manifestKey: "managed_installs", installInfo: &installInfo
+            "SelfServeManifest", forItem: "Firefox", manifestKey: "managed_installs", in: &table
         )
         recordSourceManifest(
-            "cleanup", forItem: "OldTool-1.0", manifestKey: "managed_uninstalls", installInfo: &installInfo
+            "cleanup", forItem: "OldTool-1.0", manifestKey: "managed_uninstalls", in: &table
         )
         recordSourceManifest(
-            "optional", forItem: "Firefox", manifestKey: "optional_installs", installInfo: &installInfo
+            "optional", forItem: "Firefox", manifestKey: "optional_installs", in: &table
         )
         recordSourceManifest(
-            "optional", forItem: "NotInAnyCatalog", manifestKey: "optional_uninstalls", installInfo: &installInfo
+            "optional", forItem: "NotInAnyCatalog", manifestKey: "optional_uninstalls", in: &table
         )
 
-        addSourceManifests(to: &installInfo)
+        addSourceManifests(from: table, to: &installInfo)
 
         let managedInstalls = installInfo["managed_installs"] as? [PlistDict] ?? []
         #expect(managedInstalls.count == 2)
@@ -515,11 +516,10 @@ struct manifestsTests {
         #expect(optionalInstalls.first?["source_manifests"] as? [String] == ["optional"])
         #expect((installInfo["optional_uninstalls"] as? [PlistDict])?.isEmpty == true)
 
-        // the working table is gone and the other keys are untouched
-        #expect(installInfo["source_manifests"] == nil)
+        // no top-level keys come or go, and the other keys are untouched
+        #expect(Set(installInfo.keys) == originalKeys)
         #expect(installInfo["managed_updates"] as? [String] == ["Firefox"])
         #expect(installInfo["processed_installs"] as? [String] == ["FirefoxHelper", "Firefox"])
-        #expect(installInfo.count == 6)
     }
 
     /// Test that installInfo is unchanged when no manifest named anything
@@ -532,7 +532,7 @@ struct manifestsTests {
             "removals": [PlistDict](),
         ]
         var installInfo = original
-        addSourceManifests(to: &installInfo)
+        addSourceManifests(from: SourceManifestTable(), to: &installInfo)
         #expect((installInfo as NSDictionary).isEqual(to: original))
     }
 
@@ -540,7 +540,9 @@ struct manifestsTests {
     /// item: included manifests by their own names, and items in
     /// conditional_items under the manifest that contains them. The catalog
     /// named here doesn't exist, so no item is found and nothing is
-    /// scheduled; only the bookkeeping is under test.
+    /// scheduled; only the bookkeeping is under test. The bookkeeping must
+    /// stay out of installInfo, since installInfo is what gets written to
+    /// InstallInfo.plist.
     @Test func processManifestRecordsSourceManifests() async throws {
         let conditionalItem: PlistDict = [
             "condition": "TRUEPREDICATE",
@@ -564,6 +566,9 @@ struct manifestsTests {
         let savedPredicateInfo = PredicateInfo.shared.info
         PredicateInfo.shared.info = ["os_vers": "test"]
         defer { PredicateInfo.shared.info = savedPredicateInfo }
+        // This suite is serialized and is the only one using SourceManifests
+        SourceManifests.shared.reset()
+        defer { SourceManifests.shared.reset() }
 
         var installInfo = PlistDict()
         for key in ["managed_uninstalls", "featured_items"] {
@@ -575,13 +580,91 @@ struct manifestsTests {
                 manifestName: "sourceTestPrimary"
             )
         }
-        let table = installInfo["source_manifests"] as? [String: [String: [String]]]
-        #expect(table?.count == 1)
-        let removals = try #require(table?["removals"])
+        #expect(installInfo["source_manifests"] == nil)
+        let table = SourceManifests.shared.table
+        #expect(table.count == 1)
+        let removals = try #require(table["removals"])
         #expect(removals.count == 4)
         #expect(removals["SourceTestConditional"] == ["sourceTestIncluded"])
         #expect(removals["SourceTestIncluded"] == ["sourceTestIncluded"])
         #expect(removals["SourceTestPrimary"] == ["sourceTestPrimary"])
         #expect(removals["SourceTestShared"] == ["sourceTestIncluded", "sourceTestPrimary"])
+    }
+
+    /// Test the install path from manifests to InstallInfo.plist: an item
+    /// named by two manifests lists both, an item that is only there because
+    /// another item requires it has no source_manifests, and the plist that
+    /// is written never has source_manifests as a top-level key. The items
+    /// are nopkg items that aren't installed, so nothing is downloaded.
+    @Test func managedInstallsGetSourceManifestsInWrittenInstallInfo() async throws {
+        let catalogName = "source-manifest-test-catalog"
+        let missingPath = "/private/tmp/source-manifest-test-\(UUID().uuidString)"
+        let catalogItems: [PlistDict] = [
+            [
+                "name": "SourceTestApp",
+                "version": "1.0",
+                "installer_type": "nopkg",
+                "requires": ["SourceTestHelper"],
+                "installs": [["type": "file", "path": missingPath + "/app"]],
+            ],
+            [
+                "name": "SourceTestHelper",
+                "version": "1.0",
+                "installer_type": "nopkg",
+                "installs": [["type": "file", "path": missingPath + "/helper"]],
+            ],
+        ]
+        Catalogs.shared.set(catalogName, to: makeCatalogDB(catalogItems))
+        defer { Catalogs.shared.set(catalogName, to: nil) }
+
+        let paths = try cacheTestManifests([
+            "sourceTestInstallIncluded": [
+                "managed_installs": ["SourceTestApp-1.0"],
+            ],
+        ])
+        defer { uncacheTestManifests(Array(paths.keys)) }
+        SourceManifests.shared.reset()
+        defer { SourceManifests.shared.reset() }
+
+        let primary: PlistDict = [
+            "included_manifests": ["sourceTestInstallIncluded"],
+            "managed_installs": ["SourceTestApp"],
+        ]
+        var installInfo: PlistDict = [
+            "managed_installs": [PlistDict](),
+            "removals": [PlistDict](),
+            "processed_installs": [String](),
+            "processed_uninstalls": [String](),
+        ]
+        let originalKeys = Set(installInfo.keys)
+        try await processManifest(
+            primary,
+            forKey: "managed_installs",
+            installInfo: &installInfo,
+            parentCatalogs: [catalogName],
+            manifestName: "sourceTestInstallPrimary"
+        )
+        #expect(Set(installInfo.keys) == originalKeys)
+        addSourceManifests(from: SourceManifests.shared.table, to: &installInfo)
+        #expect(Set(installInfo.keys) == originalKeys)
+
+        // write and read back, as the update check and the installer do
+        let testDirectoryPath = try #require(
+            TempDir.shared.path, "Can't get temp directory path"
+        )
+        let installInfoPath = testDirectoryPath + "/InstallInfo-\(UUID().uuidString).plist"
+        try writePlist(installInfo, toFile: installInfoPath)
+        let written = try #require(try readPlist(fromFile: installInfoPath) as? PlistDict)
+        #expect(Set(written.keys) == originalKeys)
+        #expect(written["source_manifests"] == nil)
+
+        let managedInstalls = written["managed_installs"] as? [PlistDict] ?? []
+        // the required item is processed, and so listed, first
+        #expect(managedInstalls.map { $0["name"] as? String } == ["SourceTestHelper", "SourceTestApp"])
+        #expect(managedInstalls.first?["source_manifests"] == nil)
+        #expect(managedInstalls.last?["source_manifests"] as? [String] == ["sourceTestInstallIncluded", "sourceTestInstallPrimary"])
+        #expect(managedInstalls.last?["requires"] as? [String] == ["SourceTestHelper"])
+        #expect(managedInstalls.last?["installer_item"] as? String == "packageless_install")
+        #expect(written["processed_installs"] as? [String] == ["SourceTestHelper", "SourceTestApp"])
     }
 }

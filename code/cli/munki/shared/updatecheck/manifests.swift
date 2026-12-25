@@ -356,10 +356,30 @@ func removeFromSelfServeUninstalls(_ itemName: String) {
     removeItemFromSelfServeSection(itemname: itemName, section: "managed_uninstalls")
 }
 
-/// The name of the key used to record which manifests named an item. While
-/// manifests are being processed, installInfo holds a table under this key;
-/// addSourceManifests(to:) then moves the names to the item entries.
+/// The key added to an installInfo entry to list the manifests that named
+/// the item
 let SOURCE_MANIFESTS_KEY = "source_manifests"
+
+/// installInfo list name -> item name -> names of the manifests that named
+/// the item, in the order encountered
+typealias SourceManifestTable = [String: [String: [String]]]
+
+/// a Singleton class to track which manifests named each item during an
+/// update check. This is kept apart from installInfo so that it can never
+/// be written to InstallInfo.plist.
+class SourceManifests {
+    static let shared = SourceManifests()
+
+    var table: SourceManifestTable
+
+    private init() {
+        table = SourceManifestTable()
+    }
+
+    func reset() {
+        table = SourceManifestTable()
+    }
+}
 
 /// Returns the name of the installInfo list that holds the entries for items
 /// named under the given manifest key, or nil if items under that key don't
@@ -377,14 +397,14 @@ func installInfoListName(forManifestKey key: String) -> String? {
     }
 }
 
-/// Notes that the manifest named manifestName names manifestItem under
-/// manifestKey. Manifests are remembered in the order they are first seen,
-/// each only once per item.
+/// Notes in table that the manifest named manifestName names manifestItem
+/// under manifestKey. Manifests are remembered in the order they are first
+/// seen, each only once per item.
 func recordSourceManifest(
     _ manifestName: String,
     forItem manifestItem: String,
     manifestKey: String,
-    installInfo: inout PlistDict
+    in table: inout SourceManifestTable
 ) {
     guard let listName = installInfoListName(forManifestKey: manifestKey) else {
         return
@@ -393,24 +413,19 @@ func recordSourceManifest(
     let itemName = nameAndVersion(
         (manifestItem as NSString).lastPathComponent, onlySplitOnHyphens: true
     ).0
-    var table = installInfo[SOURCE_MANIFESTS_KEY] as? [String: [String: [String]]] ?? [:]
     var manifestNames = table[listName]?[itemName] ?? []
     if manifestNames.contains(manifestName) {
         return
     }
     manifestNames.append(manifestName)
     table[listName, default: [:]][itemName] = manifestNames
-    installInfo[SOURCE_MANIFESTS_KEY] = table
 }
 
 /// Adds a source_manifests array to each installInfo entry for an item that
-/// was named by one or more manifests, and removes the table built by
-/// recordSourceManifest. Entries for items no manifest named (items another
-/// item requires, updates for another item, and automatic removals) are left
-/// without the key.
-func addSourceManifests(to installInfo: inout PlistDict) {
-    let table = installInfo[SOURCE_MANIFESTS_KEY] as? [String: [String: [String]]] ?? [:]
-    installInfo[SOURCE_MANIFESTS_KEY] = nil
+/// was named by one or more manifests. Entries for items no manifest named
+/// (items another item requires, updates for another item, and automatic
+/// removals) are left without the key. Nothing else in installInfo changes.
+func addSourceManifests(from table: SourceManifestTable, to installInfo: inout PlistDict) {
     for (listName, manifestNamesByItem) in table {
         guard var entries = installInfo[listName] as? [PlistDict] else {
             continue
@@ -543,7 +558,7 @@ func processManifest(
                     sourceManifestName,
                     forItem: item,
                     manifestKey: key,
-                    installInfo: &installInfo
+                    in: &SourceManifests.shared.table
                 )
             }
             if key == "managed_installs" {

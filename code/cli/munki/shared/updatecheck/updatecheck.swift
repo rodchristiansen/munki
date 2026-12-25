@@ -196,7 +196,7 @@ func processSelfServeManifest(mainManifest: PlistDict, mainManifestName: String,
                 "SelfServeManifest",
                 forItem: item,
                 manifestKey: "managed_installs",
-                installInfo: &installInfo
+                in: &SourceManifests.shared.table
             )
             _ = await processInstall(
                 item,
@@ -214,7 +214,7 @@ func processSelfServeManifest(mainManifest: PlistDict, mainManifestName: String,
                 "SelfServeManifest",
                 forItem: item,
                 manifestKey: "managed_uninstalls",
-                installInfo: &installInfo
+                in: &SourceManifests.shared.table
             )
             _ = await processRemoval(
                 item,
@@ -333,6 +333,9 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
         "processed_uninstalls": [String](),
         "removals": [PlistDict](),
     ]
+
+    // forget which manifests named which items in any earlier check
+    SourceManifests.shared.reset()
 
     // remove any staged os installer info we have; we'll check and
     // recreate if still valid
@@ -469,7 +472,7 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
         )
 
         // note on each item's entry which manifests named the item
-        addSourceManifests(to: &installInfo)
+        addSourceManifests(from: SourceManifests.shared.table, to: &installInfo)
 
         // filter managed_installs to get items already installed
         var managedInstalls = installInfo["managed_installs"] as? [PlistDict] ?? []
