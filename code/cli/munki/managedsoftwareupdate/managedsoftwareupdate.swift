@@ -51,6 +51,17 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
     var mustLogout = false
     var shouldNotifyUser = false
 
+    func validate() throws {
+        if !commonOptions.items.isEmpty {
+            if otherOptions.logoutinstall {
+                throw ValidationError("--item is not valid with --logoutinstall")
+            }
+            if otherOptions.launchosinstaller {
+                throw ValidationError("--item is not valid with --launchosinstaller")
+            }
+        }
+    }
+
     private func handleConfigOptions() throws {
         if configOptions.showConfig {
             printConfig()
@@ -225,6 +236,43 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
         }
     }
 
+    /// Adjust options when the run is limited to specific items with --item
+    private mutating func processItemOptions() throws {
+        if commonOptions.items.isEmpty {
+            return
+        }
+        if boolPref("AppleSoftwareUpdatesOnly") ?? false {
+            printStderr("--item can't be used when AppleSoftwareUpdatesOnly is set, since items from the Munki repo are not processed.")
+            throw ExitCode(EXIT_STATUS_INVALID_PARAMETERS)
+        }
+        // a run limited to specific items should not also do Apple update work
+        commonOptions.munkiPkgsOnly = true
+    }
+
+    /// Displays the pending installs and removals selected with --item,
+    /// and tells the admin about any named items that selected nothing
+    private func displayUpdateInfoForItems() {
+        let selection = selectItems(
+            named: commonOptions.items, in: getInstallInfo() ?? PlistDict()
+        )
+        if selection.installs.isEmpty, selection.removals.isEmpty {
+            display.info("No changes are pending for the items named with --item.")
+        } else {
+            displayUpdateInfo(
+                onlyInstalls: selection.installs, onlyRemovals: selection.removals
+            )
+        }
+        for (name, otherNames) in selection.updatesNotSelected.sorted(by: { $0.key < $1.key }) {
+            display.info("\(name) is left pending: it is also an update for \(otherNames.joined(separator: ", ")), which is pending but was not selected with --item.")
+        }
+        for name in selection.notPending {
+            display.info("\(name) has no pending install or removal.")
+        }
+        for name in selection.notInManifests {
+            display.warning("\(name) is not in the manifests for this machine and can't be installed or removed with --item.")
+        }
+    }
+
     /// Make sure our needed directories exist or exit
     private func ensureMunkiDirsExist() throws {
         if !initMunkiDirs() {
@@ -392,7 +440,8 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             let considerBlockingApps = !(otherOptions.logoutinstall || commonOptions.force)
             restartAction = await doInstallTasks(
                 doAppleUpdates: appleUpdateCount > 0,
-                considerBlockingApps: considerBlockingApps
+                considerBlockingApps: considerBlockingApps,
+                onlyItems: commonOptions.items
             )
             // reset our count of available updates (it might not actually
             // be zero, but we want to clear the badge on the Dock icon;
@@ -409,7 +458,11 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             return
         } else if !otherOptions.quiet {
             // this is a checkonly run
-            print("\nRun managedsoftwareupdate --installonly to install the downloaded updates.")
+            if commonOptions.items.isEmpty {
+                print("\nRun managedsoftwareupdate --installonly to install the downloaded updates.")
+            } else {
+                print("\nRun managedsoftwareupdate --installonly with the same --item options to install only those items.")
+            }
             return
         }
     }
@@ -435,7 +488,8 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
                 munkiLog("Installing only items marked unattended because SuppressLoginwindowInstall is true.")
                 _ = await doInstallTasks(
                     onlyUnattended: true,
-                    considerBlockingApps: false
+                    considerBlockingApps: false,
+                    onlyItems: commonOptions.items
                 )
                 return
             }
@@ -452,7 +506,8 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             restartAction = await doInstallTasks(
                 doAppleUpdates: appleUpdateCount > 0,
                 onlyUnattended: false,
-                considerBlockingApps: false
+                considerBlockingApps: false,
+                onlyItems: commonOptions.items
             )
             // reset our count of available updates
             munkiUpdateCount = 0
@@ -474,7 +529,8 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             _ = await doInstallTasks(
                 doAppleUpdates: appleUpdateCount > 0,
                 onlyUnattended: true,
-                considerBlockingApps: true
+                considerBlockingApps: true,
+                onlyItems: commonOptions.items
             )
             // send a notification event so MSC can update its display
             // if needed
@@ -545,6 +601,7 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
         try handleConfigOptions()
         try exitIfAnotherManagedSoftwareUpdateIsRunning()
         try processLaunchdOptions()
+        try processItemOptions()
         try ensureMunkiDirsExist()
         configureDisplayOptions()
         await doCleanupTasks(runType: runtype)
@@ -596,7 +653,9 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             appleUpdatesOnly: appleupdatesonly
         )
         // display any available update info
-        if updateCheckResult == .updatesAvailable {
+        if !commonOptions.items.isEmpty {
+            displayUpdateInfoForItems()
+        } else if updateCheckResult == .updatesAvailable {
             displayUpdateInfo()
         }
         if let stagedOSInstallerInfo = getStagedOSInstallerInfo() {

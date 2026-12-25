@@ -306,11 +306,17 @@ func installItem(_ item: PlistDict) async -> (Int, Bool) {
 func installWithInstallInfo(
     installList: [PlistDict],
     onlyUnattended: Bool = false,
-    considerBlockingApps: Bool = true
+    considerBlockingApps: Bool = true,
+    onlyItems: Set<String>? = nil
 ) async -> (Bool, [PlistDict]) {
     var restartFlag = false
     var itemIndex = 0
     var skippedInstalls = [PlistDict]()
+    // progress messages count only the items this run is limited to
+    var progressIndex = 0
+    let progressCount = installList.filter {
+        onlyItems?.contains($0.getString(for: "name", fallback: "<unknown>")) ?? true
+    }.count
     for item in installList {
         if stopRequested() {
             return (restartFlag, skippedInstalls)
@@ -329,6 +335,13 @@ func installWithInstallInfo(
         let versionToInstall = item.getString(for: "version_to_install")
         let installerType = item.getString(for: "installer_type", fallback: "pkg_install")
 
+        if let onlyItems, !onlyItems.contains(itemName) {
+            // keep the item pending; it's left for a later run
+            skippedInstalls.append(item)
+            display.debug1("Skipping install of \(itemName) because this run is limited to other items.")
+            continue
+        }
+        progressIndex += 1
         if installerType == "startosinstall" {
             skippedInstalls.append(item)
             display.debug1("Skipping install of \(itemName) because it's a startosinstall item, which is no longer supported.")
@@ -370,7 +383,7 @@ func installWithInstallInfo(
         }
 
         // Attempt actual install
-        display.majorStatus("Installing \(displayName) (\(itemIndex) of \(installList.count))")
+        display.majorStatus("Installing \(displayName) (\(progressIndex) of \(progressCount))")
         let (retcode, restartNeededForThisItem) = await installItem(item)
         restartFlag = restartFlag || restartNeededForThisItem
 
@@ -633,17 +646,28 @@ func uninstallItem(_ item: PlistDict) async -> (Int, Bool) {
 func processRemovals(
     _ removalList: [PlistDict],
     onlyUnattended: Bool = false,
-    considerBlockingApps: Bool = true
+    considerBlockingApps: Bool = true,
+    onlyItems: Set<String>? = nil
 ) async -> (Bool, [PlistDict]) {
     var restartFlag = false
     var index = 0
     var skippedRemovals = [PlistDict]()
+    // progress messages count only the items this run is limited to
+    let progressCount = removalList.filter {
+        onlyItems?.contains($0.getString(for: "name", fallback: "<unknown>")) ?? true
+    }.count
 
     for item in removalList {
         let itemName = item.getString(for: "name", fallback: "<unknown>")
         let displayName = item.getString(for: "display_name", fallback: itemName)
-        index += 1
 
+        if let onlyItems, !onlyItems.contains(itemName) {
+            // keep the item pending; it's left for a later run
+            skippedRemovals.append(item)
+            display.debug1("Skipping removal of \(itemName) because this run is limited to other items.")
+            continue
+        }
+        index += 1
         if onlyUnattended {
             let unattendedUninstall = item["unattended_uninstall"] as? Bool ?? false
             if !unattendedUninstall {
@@ -698,7 +722,7 @@ func processRemovals(
         }
 
         // now actually attempt to uninstall the item!
-        display.majorStatus("Removing \(displayName) (\(index) of \(removalList.count))")
+        display.majorStatus("Removing \(displayName) (\(index) of \(progressCount))")
         let (retcode, restartForThisItem) = await uninstallItem(item)
         restartFlag = restartFlag || restartForThisItem
 
@@ -729,9 +753,12 @@ func processRemovals(
 /// Args:
 /// onlyUnattended: Boolean. If true, only do unattended_(un)install pkgs.
 /// considerBlockingApps: Boolean. If true, consider blocking apps when installing/removing
+/// onlyItems: List of item names. If not empty, only do the pending installs and
+///     removals these names select (see selectItems()). Everything else stays pending.
 func doInstallsAndRemovals(
     onlyUnattended: Bool = false,
-    considerBlockingApps: Bool = true
+    considerBlockingApps: Bool = true,
+    onlyItems: [String] = []
 ) async -> PostAction {
     let display = DisplayAndLog.main
 
@@ -754,6 +781,11 @@ func doInstallsAndRemovals(
        let installInfo = try? readPlist(fromFile: installInfoPath) as? PlistDict
     {
         var updatedInstallInfo = installInfo
+        var itemSelection: ItemSelection?
+        if !onlyItems.isEmpty {
+            itemSelection = selectItems(named: onlyItems, in: installInfo)
+            munkiLog("Limiting this session to: \(onlyItems.joined(separator: ", "))")
+        }
         if pref("SuppressStopButtonOnInstall") as? Bool ?? false {
             if display.munkistatusoutput {
                 munkiStatusHideStopButton()
@@ -766,12 +798,13 @@ func doInstallsAndRemovals(
                 $0["installed"] as? Bool ?? false
             }
             Report.shared.record(removalList, to: "ItemsToRemove")
-            if !removalList.isEmpty {
+            let removalCount = itemSelection?.removals.count ?? removalList.count
+            if removalCount > 0 {
                 if display.munkistatusoutput {
-                    if removalList.count == 1 {
+                    if removalCount == 1 {
                         munkiStatusMessage("Removing 1 item...")
                     } else {
-                        munkiStatusMessage("Removing \(removalList.count) items...")
+                        munkiStatusMessage("Removing \(removalCount) items...")
                     }
                     munkiStatusDetail("")
                     // set indeterminate progress bar
@@ -782,7 +815,8 @@ func doInstallsAndRemovals(
                 (removalsNeedRestart, skippedRemovals) = await processRemovals(
                     removalList,
                     onlyUnattended: onlyUnattended,
-                    considerBlockingApps: considerBlockingApps
+                    considerBlockingApps: considerBlockingApps,
+                    onlyItems: itemSelection?.removals
                 )
                 // if any removals were skipped, record them for later
                 updatedInstallInfo["removals"] = skippedRemovals
@@ -795,12 +829,13 @@ func doInstallsAndRemovals(
                 !($0["installed"] as? Bool ?? false)
             }
             Report.shared.record(installList, to: "ItemsToInstall")
-            if !installList.isEmpty {
+            let installCount = itemSelection?.installs.count ?? installList.count
+            if installCount > 0 {
                 if display.munkistatusoutput {
-                    if installList.count == 1 {
+                    if installCount == 1 {
                         munkiStatusMessage("Installing 1 item...")
                     } else {
-                        munkiStatusMessage("Installing \(installList.count) items...")
+                        munkiStatusMessage("Installing \(installCount) items...")
                     }
                     munkiStatusDetail("")
                     munkiLog("Processing installs")
@@ -809,7 +844,8 @@ func doInstallsAndRemovals(
                 (installsNeedRestart, skippedInstalls) = await installWithInstallInfo(
                     installList: installList,
                     onlyUnattended: onlyUnattended,
-                    considerBlockingApps: considerBlockingApps
+                    considerBlockingApps: considerBlockingApps,
+                    onlyItems: itemSelection?.installs
                 )
                 // if any installs were skipped record them for later
                 updatedInstallInfo["managed_installs"] = skippedInstalls

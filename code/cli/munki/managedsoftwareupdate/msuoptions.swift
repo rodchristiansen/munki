@@ -41,6 +41,10 @@ struct MSUCommonOptions: ParsableArguments {
           help: "Only check/install Munki packages, skip Apple software updates.")
     var munkiPkgsOnly = false
 
+    @Option(name: .customLong("item"),
+            help: ArgumentHelp("Limit this run to the named item: only show, install or remove that item, the items it requires and its updates. Other pending items are left pending. The item must already be pending for this machine; this can't be used to install or remove anything else. Skips Apple software updates. Can be specified multiple times.", valueName: "name"))
+    var items: [String] = []
+
     @Flag(name: .customLong("force"),
           help: "Used with --installonly. Installs or remove updates, regardless of running blocking applications or the need for logout or restart.")
     var force = false
@@ -51,6 +55,12 @@ struct MSUCommonOptions: ParsableArguments {
         }
         if installOnly, checkOnly {
             throw ValidationError("--installonly and --checkonly are mutually exclusive")
+        }
+        if items.contains(where: \.isEmpty) {
+            throw ValidationError("--item requires the name of an item")
+        }
+        if !items.isEmpty, appleSUSPkgsOnly {
+            throw ValidationError("--item and --applesuspkgsonly are mutually exclusive")
         }
     }
 }

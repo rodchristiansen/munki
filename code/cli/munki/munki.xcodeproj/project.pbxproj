@@ -28,6 +28,7 @@
 		C0A9B0012FE000010000A132 /* makecatalogsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A131 /* makecatalogsTests.swift */; };
 		C0A9B0012FE000010000A102 /* logoutwarnings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A101 /* logoutwarnings.swift */; };
 		C0A9B0012FE000010000A103 /* logoutwarnings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A101 /* logoutwarnings.swift */; };
+		C0A9B0012FE000010000A1B2 /* itemselectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A1B1 /* itemselectionTests.swift */; };
 		C0A9B0012FE000010000A112 /* logoutwarningsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A111 /* logoutwarningsTests.swift */; };
 		09F71AB7CE8B63172BD55302 /* networkconditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033045629272F3646E39608C /* networkconditions.swift */; };
 		8972AAAED592738E565ED67B /* networkconditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033045629272F3646E39608C /* networkconditions.swift */; };
@@ -593,6 +594,9 @@
 		C0D9C2982C6012C80019A067 /* dmg.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9C2962C6012C80019A067 /* dmg.swift */; };
 		C0D9C29A2C607D390019A067 /* xattr.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9C2992C607D390019A067 /* xattr.swift */; };
 		C0D9C29B2C607D390019A067 /* xattr.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9C2992C607D390019A067 /* xattr.swift */; };
+		C0A9B0012FE000010000A1C2 /* itemselection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A1C1 /* itemselection.swift */; };
+		C0A9B0012FE000010000A1C3 /* itemselection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A1C1 /* itemselection.swift */; };
+		C0A9B0012FE000010000A1C4 /* itemselection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A1C1 /* itemselection.swift */; };
 		C0D9C29D2C6151350019A067 /* installer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9C29C2C6151350019A067 /* installer.swift */; };
 		C0D9C29E2C6151350019A067 /* installer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9C29C2C6151350019A067 /* installer.swift */; };
 		C0D9C2A02C6175A10019A067 /* processes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9C29F2C6175A10019A067 /* processes.swift */; };
@@ -808,6 +812,7 @@
 		C0A9B0012FE000010000A151 /* repocleanlib.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = repocleanlib.swift; sourceTree = "<group>"; };
 		C0A9B0012FE000010000A131 /* makecatalogsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = makecatalogsTests.swift; sourceTree = "<group>"; };
 		C0A9B0012FE000010000A101 /* logoutwarnings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = logoutwarnings.swift; sourceTree = "<group>"; };
+		C0A9B0012FE000010000A1B1 /* itemselectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = itemselectionTests.swift; sourceTree = "<group>"; };
 		C0A9B0012FE000010000A111 /* logoutwarningsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = logoutwarningsTests.swift; sourceTree = "<group>"; };
 		033045629272F3646E39608C /* networkconditions.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = networkconditions.swift; sourceTree = "<group>"; };
 		C0011CAB2C7A64F30004ED70 /* Predicates.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Predicates.m; sourceTree = "<group>"; };
@@ -996,6 +1001,7 @@
 		C0D9C2932C5F08CA0019A067 /* pkg.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pkg.swift; sourceTree = "<group>"; };
 		C0D9C2962C6012C80019A067 /* dmg.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = dmg.swift; sourceTree = "<group>"; };
 		C0D9C2992C607D390019A067 /* xattr.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = xattr.swift; sourceTree = "<group>"; };
+		C0A9B0012FE000010000A1C1 /* itemselection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = itemselection.swift; sourceTree = "<group>"; };
 		C0D9C29C2C6151350019A067 /* installer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = installer.swift; sourceTree = "<group>"; };
 		C0D9C29F2C6175A10019A067 /* processes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = processes.swift; sourceTree = "<group>"; };
 		C0D9C2A22C61939E0019A067 /* scriptutils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = scriptutils.swift; sourceTree = "<group>"; };
@@ -1234,6 +1240,7 @@
 			isa = PBXGroup;
 			children = (
 				C0D9C2962C6012C80019A067 /* dmg.swift */,
+				C0A9B0012FE000010000A1C1 /* itemselection.swift */,
 				C0D9C29C2C6151350019A067 /* installer.swift */,
 				C0D9C2932C5F08CA0019A067 /* pkg.swift */,
 				C043ED222C483EEE0047C025 /* rmpkgs.swift */,
@@ -1553,6 +1560,7 @@
 				C0A9B0012FE000010000A0F2 /* runwithtimeoutTests.swift */,
 				C0A9B0012FE000010000A161 /* repocleanTests.swift */,
 				C0A9B0012FE000010000A131 /* makecatalogsTests.swift */,
+				C0A9B0012FE000010000A1B1 /* itemselectionTests.swift */,
 				C0A9B0012FE000010000A111 /* logoutwarningsTests.swift */,
 				C05ED2822FDB5CBB00AFA64D /* dictutilsTests.swift */,
 				C05198F630096AAB0037F084 /* dmgutilsTests.swift */,
@@ -2421,6 +2429,8 @@
 				C0A9B0012FE000010000A093 /* repoiconutilsTests.swift in Sources */,
 				C0A9B0012FE000010000A0B3 /* launchdutilsTests.swift in Sources */,
 				C0A9B0012FE000010000A0F3 /* runwithtimeoutTests.swift in Sources */,
+				C0A9B0012FE000010000A1C4 /* itemselection.swift in Sources */,
+				C0A9B0012FE000010000A1B2 /* itemselectionTests.swift in Sources */,
 				C0A9B0012FE000010000A112 /* logoutwarningsTests.swift in Sources */,
 				C0A9B0012FE000010000A162 /* repocleanTests.swift in Sources */,
 				C0A9B0012FE000010000A153 /* repocleanlib.swift in Sources */,
@@ -2503,6 +2513,7 @@
 				C07AED6B2C66F56C00DE6119 /* manifests.swift in Sources */,
 				C07A6FA92C2A82B400090743 /* managedsoftwareupdate.swift in Sources */,
 				C0D9C2A32C61939E0019A067 /* scriptutils.swift in Sources */,
+				C0A9B0012FE000010000A1C2 /* itemselection.swift in Sources */,
 				C0D9C29D2C6151350019A067 /* installer.swift in Sources */,
 				C0D9C29A2C607D390019A067 /* xattr.swift in Sources */,
 				C0D66AD82D2DBBED009EF807 /* dateutils.swift in Sources */,
@@ -2587,6 +2598,7 @@
 				C008A04C2D18B63A0073ADBA /* unusedsoftware.swift in Sources */,
 				C0D9C29B2C607D390019A067 /* xattr.swift in Sources */,
 				C030A9BC2C3F4CF4007F0B34 /* munkiimportlib.swift in Sources */,
+				C0A9B0012FE000010000A1C3 /* itemselection.swift in Sources */,
 				C0D9C29E2C6151350019A067 /* installer.swift in Sources */,
 				C07A6FDB2C2CF19600090743 /* cliutils.swift in Sources */,
 				C01792E62C73FFD4008CBC22 /* installationstate.swift in Sources */,
