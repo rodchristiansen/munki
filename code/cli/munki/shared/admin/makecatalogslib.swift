@@ -96,6 +96,94 @@ func describePlistValue(_ value: Any?) -> String {
     }
 }
 
+struct PkginfoVariableError: Error, CustomStringConvertible {
+    let description: String
+}
+
+/// A variable's value written into a longer string
+private func pkginfoVariableText(_ value: Any) -> String {
+    if let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() {
+        return number.boolValue ? "true" : "false"
+    }
+    if let date = value as? Date {
+        return ISO8601DateFormatter().string(from: date)
+    }
+    return "\(value)"
+}
+
+/// Fills in the variables of a pkginfo. A top-level `variables` dictionary
+/// defines them, and `${{ name }}` in any string value of the same pkginfo,
+/// scripts included, is replaced. A value that is only a reference takes the
+/// type of the variable. A pkginfo without a `variables` key is returned
+/// unchanged, as its scripts may use `${{` for something else. So are `notes`
+/// and the keys starting with `_`, which never reach a catalog.
+///
+/// Values are only copied, never evaluated or searched for further references.
+func expandPkginfoVariables(_ pkginfo: PlistDict) throws -> PlistDict {
+    guard let defined = pkginfo["variables"] else { return pkginfo }
+    guard let variables = defined as? PlistDict else {
+        throw PkginfoVariableError(description: "variables must be a dictionary of names and values")
+    }
+    for (name, value) in variables {
+        if value is PlistDict || value is [Any] || value is Data {
+            throw PkginfoVariableError(description: "variable \(name) must be a single value")
+        }
+        guard let text = value as? String else { continue }
+        if text.contains("${{") {
+            throw PkginfoVariableError(description: "variable \(name) cannot use another variable")
+        }
+        // inside a script these run what they enclose
+        if text.contains("$(") || text.contains("`") {
+            throw PkginfoVariableError(description: "variable \(name) cannot contain $( or a backquote, which a shell would run")
+        }
+    }
+
+    let reference = try NSRegularExpression(pattern: #"\$\{\{(.*?)\}\}"#)
+
+    func expand(_ text: String) throws -> Any {
+        let string = text as NSString
+        let matches = reference.matches(in: text, range: NSRange(location: 0, length: string.length))
+        // an opening that no reference took up would reach the client unfilled
+        if matches.count != text.components(separatedBy: "${{").count - 1 {
+            throw PkginfoVariableError(description: "a ${{ is not closed with }} on the same line")
+        }
+        var result = ""
+        var copied = 0
+        for match in matches {
+            let name = string.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            guard let value = variables[name] else {
+                throw PkginfoVariableError(description: "${{ \(name) }} is not defined under variables")
+            }
+            if match.range.length == string.length {
+                return value
+            }
+            result += string.substring(with: NSRange(location: copied, length: match.range.location - copied))
+            result += pkginfoVariableText(value)
+            copied = match.range.location + match.range.length
+        }
+        return result + string.substring(from: copied)
+    }
+
+    func walk(_ value: Any) throws -> Any {
+        if let text = value as? String {
+            return try expand(text)
+        }
+        if let dict = value as? PlistDict {
+            return try dict.mapValues(walk)
+        }
+        if let array = value as? [Any] {
+            return try array.map(walk)
+        }
+        return value
+    }
+
+    var expanded = PlistDict()
+    for (key, value) in pkginfo where key != "variables" {
+        expanded[key] = key == "notes" || key.hasPrefix("_") ? value : try walk(value)
+    }
+    return expanded
+}
+
 /// Struct that handles building catalogs
 struct CatalogsMaker {
     var repo: Repo
@@ -350,6 +438,12 @@ struct CatalogsMaker {
                 errors.append(
                     "ERROR: \(pkginfoIdentifier) is \(describePlistValue(plist)), not a dictionary. Skipping it."
                 )
+                continue
+            }
+            do {
+                pkginfo = try expandPkginfoVariables(pkginfo)
+            } catch {
+                errors.append("ERROR: \(pkginfoIdentifier): \(error). Skipping it.")
                 continue
             }
             guard let name = pkginfo["name"] else {

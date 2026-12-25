@@ -903,3 +903,36 @@ struct repocleanSkipOrphansTests {
         #expect(repo.exists("pkgs/README.txt"))
     }
 }
+
+struct repocleanVariableTests {
+    private func repo(location: String) throws -> ScratchRepo {
+        let repo = try ScratchRepo()
+        try repo.addFoo("1.0")
+        try repo.addManifest("site_default", items: ["Foo", "Bar"])
+        let pkginfo: PlistDict = [
+            "name": "Bar", "version": "1.0", "catalogs": ["production"],
+            "variables": ["file": "Bar-1.0.dmg"], "installer_item_location": location,
+        ]
+        try plistToData(pkginfo).write(to: URL(fileURLWithPath: repo.root + "/pkgsinfo/Bar.plist"))
+        try Data("installer".utf8).write(to: URL(fileURLWithPath: repo.root + "/pkgs/Bar-1.0.dmg"))
+        return repo
+    }
+
+    private func cleaner(_ repo: ScratchRepo) -> RepoCleaner {
+        return RepoCleaner(repo: repo, options: RepoCleanOptions(auto: true, keep: 1, repoURL: "scratch"))
+    }
+
+    @Test func anInstallerNamedByAVariableIsNotAnOrphan() async throws {
+        let repo = try repo(location: "${{ file }}")
+        let c = cleaner(repo)
+        #expect(await c.clean())
+        #expect(c.orphanedPkgs.isEmpty)
+        #expect(repo.exists("pkgs/Bar-1.0.dmg"))
+    }
+
+    @Test func aVariableThatCannotBeFilledInStopsAllDeletion() async throws {
+        let repo = try repo(location: "${{ missing }}")
+        #expect(await !cleaner(repo).clean())
+        #expect(repo.exists("pkgs/Bar-1.0.dmg"))
+    }
+}

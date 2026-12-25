@@ -661,3 +661,62 @@ struct malformedPkginfoTests {
         #expect(try await namesInCatalog(repo, "all") == ["NoCatalogs"])
     }
 }
+
+struct pkginfoVariableTests {
+    private let printer: PlistDict = [
+        "name": "Printer",
+        "version": "1.0",
+        "catalogs": ["testing"],
+        "installer_type": "nopkg",
+        "variables": ["queue": "Front_Office", "seconds": 600, "shared": true],
+        "display_name": "${{ queue }}",
+        "installer_timeout": "${{ seconds }}",
+        "postinstall_script": "#!/bin/sh\necho ${{queue}} ${{ seconds }} ${{ shared }} ${HOME}\n",
+        "installs": [["type": "file", "path": "/etc/printers/${{ queue }}.ppd"]],
+    ]
+
+    @Test func fillsInEveryValueAndKeepsTheTypeOfAWholeValue() throws {
+        let result = try expandPkginfoVariables(printer)
+        #expect(result["variables"] == nil)
+        #expect(result["display_name"] as? String == "Front_Office")
+        #expect(result["installer_timeout"] as? Int == 600)
+        #expect(result["postinstall_script"] as? String == "#!/bin/sh\necho Front_Office 600 true ${HOME}\n")
+        let installs = try #require(result["installs"] as? [PlistDict])
+        #expect(installs.first?["path"] as? String == "/etc/printers/Front_Office.ppd")
+    }
+
+    @Test func aPkginfoWithoutVariablesIsUnchanged() throws {
+        let item: PlistDict = ["name": "Foo", "postinstall_script": "echo '${{ other }}'"]
+        let result = try expandPkginfoVariables(item)
+        #expect(result["postinstall_script"] as? String == "echo '${{ other }}'")
+    }
+
+    @Test(arguments: [
+        ["variables": ["a": "1"], "description": "${{ b }}"],
+        ["variables": ["a": "1"], "description": "${{ a }"],
+        ["variables": ["a": "${{ a }}"]],
+        ["variables": ["a": "$(id)"]],
+        ["variables": ["a": "`id`"]],
+        ["variables": ["a": ["1"]]],
+        ["variables": "a"],
+    ] as [PlistDict])
+    func refusesWhatItCannotFillIn(item: PlistDict) {
+        #expect(throws: PkginfoVariableError.self) { try expandPkginfoVariables(item) }
+    }
+
+    @Test func makecatalogsPublishesFinalValuesAndLeavesOutABadPkginfo() async throws {
+        let repo = try ScratchRepo()
+        try plistToData(printer).write(to: URL(fileURLWithPath: repo.root + "/pkgsinfo/good"))
+        var bad = printer
+        bad["name"] = "Broken"
+        bad["description"] = "${{ missing }}"
+        try plistToData(bad).write(to: URL(fileURLWithPath: repo.root + "/pkgsinfo/bad"))
+        var maker = try await CatalogsMaker(repo: repo, options: MakeCatalogOptions(skipPkgCheck: true))
+        await maker.makecatalogs()
+        let catalog = try #require(maker.catalogs["testing"])
+        #expect(catalog.count == 1)
+        #expect(catalog.first?["display_name"] as? String == "Front_Office")
+        #expect(maker.errors.count == 1)
+        #expect(maker.errors.first?.contains("pkgsinfo/bad") ?? false)
+    }
+}
