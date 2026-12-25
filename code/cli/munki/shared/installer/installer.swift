@@ -284,10 +284,15 @@ func installItem(_ item: PlistDict) async -> (Int, Bool) {
 ///
 ///   These modes are controlled by `onlyUnattended` and `considerBlockingApps`, but
 ///   in the future perhaps this should be refactored.
+///
+///   `enforceInstallWindows` holds back items whose `install_window` is closed. It is
+///   set only for automatic background runs; an install a user or admin asks for is
+///   never held.
 func installWithInstallInfo(
     installList: [PlistDict],
     onlyUnattended: Bool = false,
-    considerBlockingApps: Bool = true
+    considerBlockingApps: Bool = true,
+    enforceInstallWindows: Bool = false
 ) async -> (Bool, [PlistDict]) {
     var restartFlag = false
     var itemIndex = 0
@@ -308,6 +313,21 @@ func installWithInstallInfo(
             skippedInstalls.append(item)
             display.debug1("Skipping install of \(itemName) because it's a startosinstall item, which is no longer supported.")
             continue
+        }
+        if enforceInstallWindows {
+            let decision = installWindowDecision(
+                for: item, forceInstallAfterDate: localForceInstallAfterDate(item)
+            )
+            switch decision {
+            case let .outsideWindow(window):
+                skippedInstalls.append(item)
+                display.info("Skipping install of \(itemName) because it is outside its install window (\(window.description)).")
+                continue
+            case .deadlinePassed:
+                display.info("Installing \(itemName) outside its install window because force_install_after_date has passed.")
+            case .noWindow, .insideWindow:
+                break
+            }
         }
         if onlyUnattended {
             let unattendedInstall = item["unattended_install"] as? Bool ?? false
@@ -679,9 +699,11 @@ func processRemovals(
 /// Args:
 /// onlyUnattended: Boolean. If true, only do unattended_(un)install pkgs.
 /// considerBlockingApps: Boolean. If true, consider blocking apps when installing/removing
+/// enforceInstallWindows: Boolean. If true, hold installs whose install_window is closed
 func doInstallsAndRemovals(
     onlyUnattended: Bool = false,
-    considerBlockingApps: Bool = true
+    considerBlockingApps: Bool = true,
+    enforceInstallWindows: Bool = false
 ) async -> PostAction {
     let display = DisplayAndLog.main
 
@@ -759,7 +781,8 @@ func doInstallsAndRemovals(
                 (installsNeedRestart, skippedInstalls) = await installWithInstallInfo(
                     installList: installList,
                     onlyUnattended: onlyUnattended,
-                    considerBlockingApps: considerBlockingApps
+                    considerBlockingApps: considerBlockingApps,
+                    enforceInstallWindows: enforceInstallWindows
                 )
                 // if any installs were skipped record them for later
                 updatedInstallInfo["managed_installs"] = skippedInstalls
