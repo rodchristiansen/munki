@@ -192,6 +192,12 @@ func processSelfServeManifest(mainManifest: PlistDict, mainManifestName: String,
             availableOptionalInstalls.contains($0)
         }
         for item in installs {
+            recordSourceManifest(
+                "SelfServeManifest",
+                forItem: item,
+                manifestKey: "managed_installs",
+                installInfo: &installInfo
+            )
             _ = await processInstall(
                 item,
                 catalogList: parentCatalogs,
@@ -204,6 +210,12 @@ func processSelfServeManifest(mainManifest: PlistDict, mainManifestName: String,
        !uninstalls.isEmpty
     {
         for item in uninstalls {
+            recordSourceManifest(
+                "SelfServeManifest",
+                forItem: item,
+                manifestKey: "managed_uninstalls",
+                installInfo: &installInfo
+            )
             _ = await processRemoval(
                 item,
                 catalogList: parentCatalogs,
@@ -455,6 +467,9 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
         try await processSelfServeManifest(
             mainManifest: mainManifest, mainManifestName: mainManifestName, installInfo: &installInfo
         )
+
+        // note on each item's entry which manifests named the item
+        addSourceManifests(to: &installInfo)
 
         // filter managed_installs to get items already installed
         var managedInstalls = installInfo["managed_installs"] as? [PlistDict] ?? []
