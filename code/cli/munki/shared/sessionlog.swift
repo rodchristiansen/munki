@@ -37,7 +37,8 @@
 //      run.log            the current run only
 //
 //  This is additive: ManagedInstallReport.plist and the existing logs are
-//  written exactly as before.
+//  written exactly as before. Setting the WriteSessionLogs preference to
+//  false turns all of it off.
 
 import Foundation
 import SystemConfiguration
@@ -75,7 +76,7 @@ struct SessionRecord: Codable {
     var status: String
     var durationSeconds: Int?
     var summary: SessionSummary
-    var environment: [String: JSONValue]
+    var environment: [String: SessionJSONValue]
     var warningItems: [SessionProblem]
     var errorItems: [SessionProblem]
 }
@@ -95,7 +96,7 @@ struct SessionEvent: Codable {
     var status: String
     var message: String
     var error: String?
-    var context: [String: JSONValue]?
+    var context: [String: SessionJSONValue]?
     var statusReason: String?
     var statusReasonCode: String?
     var detectionMethod: String?
@@ -127,7 +128,7 @@ struct SessionItemRecord: Codable {
 }
 
 /// A JSON scalar, so the session environment can hold mixed values.
-enum JSONValue: Codable, Equatable {
+enum SessionJSONValue: Codable, Equatable {
     case string(String)
     case int(Int)
     case bool(Bool)
@@ -208,6 +209,15 @@ final class SessionLog {
     private let lock = NSLock()
     private var contextStack = [SessionItemContext]()
     private var lastEventStamp = 0
+    private var lastRecordWrite = Date.distantPast
+    /// How many times session.json has been written (for the tests)
+    private(set) var recordWriteCount = 0
+
+    /// While a run has no more than this many warnings and errors,
+    /// session.json is rewritten as each one is recorded
+    static let problemsWrittenImmediately = 50
+    /// Beyond that it is rewritten no more often than this, in seconds
+    static let recordWriteInterval: TimeInterval = 1
 
     /// baseDir is the directory holding Logs/ and reports/. It defaults to
     /// the managed installs directory; tests pass a temporary directory.
@@ -269,8 +279,12 @@ final class SessionLog {
     /// Opens the session: removes expired sessions, closes any earlier
     /// session that never finished, then creates this session's directory,
     /// log files and initial session.json. Returns the session id.
+    ///
+    /// Returns an empty string, and leaves the session inactive, if session
+    /// logs are turned off (WriteSessionLogs preference) or the session
+    /// directory cannot be created; nothing is written in either case.
     @discardableResult
-    func start(runType: String, metadata: [String: Any] = [:]) -> String {
+    func start(runType: String, metadata: [String: Any] = [:], enabled: Bool = SessionLog.sessionLogsEnabled()) -> String {
         lock.lock()
         defer { lock.unlock() }
         if isActive {
@@ -278,29 +292,38 @@ final class SessionLog {
         }
         let filemanager = FileManager.default
         let now = Date()
+        // expired sessions are removed even when session logs are turned
+        // off, so that turning them off does not leave old ones behind
+        Self.pruneOldSessions(in: logsDir, now: now)
+        guard enabled else {
+            return ""
+        }
         let dayName = Self.dayFormatter.string(from: now)
         let timeName = Self.timeFormatter.string(from: now)
         let dayDir = (logsDir as NSString).appendingPathComponent(dayName)
         // a second run in the same minute gets a _2 ... _9 suffix
-        var dirName = timeName
-        if filemanager.fileExists(atPath: (dayDir as NSString).appendingPathComponent(dirName)) {
-            for suffix in 2 ... 9 {
-                let candidate = "\(timeName)_\(suffix)"
-                if !filemanager.fileExists(atPath: (dayDir as NSString).appendingPathComponent(candidate)) {
-                    dirName = candidate
-                    break
-                }
-            }
+        let candidates = [timeName] + (2 ... 9).map { "\(timeName)_\($0)" }
+        guard let dirName = candidates.first(where: {
+            !filemanager.fileExists(atPath: (dayDir as NSString).appendingPathComponent($0))
+        }) else {
+            // never write into the directory of another session
+            return ""
         }
         let id = "\(dayName)-\(dirName)"
+        let newSessionDir = (dayDir as NSString).appendingPathComponent(dirName)
+        do {
+            try filemanager.createDirectory(atPath: newSessionDir, withIntermediateDirectories: true)
+        } catch {
+            // read-only or full disk: carry on without a session
+            return ""
+        }
+        try? filemanager.createDirectory(atPath: reportsDir, withIntermediateDirectories: true)
 
-        Self.pruneOldSessions(in: logsDir, now: now)
         let abandoned = Self.closeAbandonedSessions(in: logsDir, detectedBy: id)
 
         sessionId = id
-        sessionDir = (dayDir as NSString).appendingPathComponent(dirName)
-        try? filemanager.createDirectory(atPath: sessionDir, withIntermediateDirectories: true)
-        try? filemanager.createDirectory(atPath: reportsDir, withIntermediateDirectories: true)
+        sessionDir = newSessionDir
+        lastRecordWrite = .distantPast
 
         installLog = Self.openForAppend((sessionDir as NSString).appendingPathComponent("install.log"))
         runLog = Self.openForAppend((sessionDir as NSString).appendingPathComponent("run.log"))
@@ -311,7 +334,7 @@ final class SessionLog {
 
         var environment = Self.environmentInfo()
         for (key, value) in metadata {
-            environment[key] = JSONValue(value)
+            environment[key] = SessionJSONValue(value)
         }
         record = SessionRecord(
             sessionId: id,
@@ -346,12 +369,16 @@ final class SessionLog {
         finish(report: report, status: status)
     }
 
-    /// Closes the session as failed, for a run that stops early.
-    func abandon(reason: String) {
+    /// Closes the session for a run that stops early: as failed, or as
+    /// aborted when the run was interrupted.
+    func abandon(reason: String, interrupted: Bool = false) {
         lock.lock()
         defer { lock.unlock() }
         writeLine("ERROR", reason)
-        finish(report: [:], status: "failed")
+        if interrupted {
+            record?.environment["aborted_reason"] = .string(reason)
+        }
+        finish(report: [:], status: interrupted ? "aborted" : "failed")
     }
 
     // MARK: Text logs
@@ -359,10 +386,14 @@ final class SessionLog {
     /// Copies a line written to one of the standard logs into the session:
     /// ManagedSoftwareUpdate.log lines go to run.log and Install.log lines
     /// to install.log. Called from munkiLog().
+    ///
+    /// The text logs stay open once the session has ended, so that what is
+    /// logged after the reports are written (the postflight script, the end
+    /// of the run) still lands in run.log.
     func mirror(_ message: String, logFile: String) {
         lock.lock()
         defer { lock.unlock() }
-        guard isActive else { return }
+        guard runLog != nil || installLog != nil else { return }
         let line = "[\(Self.lineFormatter.string(from: Date()))] \(message)\n"
         switch logFile {
         case "", MAIN_LOG_NAME:
@@ -486,8 +517,15 @@ final class SessionLog {
             record?.warningItems.append(problem)
         }
         // keep session.json current, so that a run that never finishes
-        // still shows the problems it had
-        writeSessionRecord()
+        // still shows the problems it had. Each write encodes every problem
+        // so far, so a run with a great many of them is written less often;
+        // events.jsonl below always has them all.
+        let problemCount = (record?.warningItems.count ?? 0) + (record?.errorItems.count ?? 0)
+        if problemCount <= Self.problemsWrittenImmediately ||
+            Date().timeIntervalSince(lastRecordWrite) >= Self.recordWriteInterval
+        {
+            writeSessionRecord()
+        }
         var event = SessionEvent(
             eventType: isError ? "error" : "warning",
             status: isError ? "error" : "warning",
@@ -521,13 +559,10 @@ final class SessionLog {
         writeSessionRecord()
         writeLine("INFO", "Session ended: \(record.status) (\(record.durationSeconds ?? 0)s)")
         writeReports(report: report)
-        for handle in [installLog, runLog, reportRunLog, eventsFile] {
-            try? handle?.close()
-        }
-        installLog = nil
-        runLog = nil
-        reportRunLog = nil
+        // the text logs are left open for mirror(); see there
+        try? eventsFile?.close()
         eventsFile = nil
+        contextStack = []
         isActive = false
     }
 
@@ -562,6 +597,8 @@ final class SessionLog {
     private func writeSessionRecord() {
         guard let record else { return }
         Self.write(record, to: (sessionDir as NSString).appendingPathComponent("session.json"))
+        lastRecordWrite = Date()
+        recordWriteCount += 1
     }
 
     /// Rewrites reports/ from the sessions on disk and this run's report
@@ -578,9 +615,18 @@ final class SessionLog {
         }
         Self.write(events, to: (reportsDir as NSString).appendingPathComponent("events.json"))
 
-        let items = Self.buildItems(from: report, session: record)
+        var items = Self.buildItems(from: report, session: record)
         if !items.isEmpty {
-            Self.write(items, to: (reportsDir as NSString).appendingPathComponent("items.json"))
+            let itemsPath = (reportsDir as NSString).appendingPathComponent("items.json")
+            if report["ManagedInstalls"] == nil,
+               let data = FileManager.default.contents(atPath: itemsPath),
+               let earlier = try? Self.decoder.decode([SessionItemRecord].self, from: data)
+            {
+                // a run that did not check for updates only knows about the
+                // items it installed or removed; keep the rest as they were
+                items = Self.mergeItems(items, into: earlier)
+            }
+            Self.write(items, to: itemsPath)
         }
     }
 }
@@ -755,6 +801,17 @@ extension SessionLog {
         }
         return order.compactMap { records[$0] }
     }
+
+    /// Returns the earlier records with each one replaced by its newer
+    /// record, if there is one, followed by the records of any new items.
+    static func mergeItems(_ items: [SessionItemRecord], into earlier: [SessionItemRecord]) -> [SessionItemRecord] {
+        var newer = [String: SessionItemRecord]()
+        for item in items {
+            newer[item.itemName] = item
+        }
+        let earlierNames = Set(earlier.map(\.itemName))
+        return earlier.map { newer[$0.itemName] ?? $0 } + items.filter { !earlierNames.contains($0.itemName) }
+    }
 }
 
 // MARK: - Sessions on disk
@@ -767,22 +824,45 @@ extension SessionLog {
         var sessionDirs = [String]()
         for day in days.filter(isDayDirectory).sorted(by: >) {
             let dayPath = (logsDir as NSString).appendingPathComponent(day)
-            guard let times = try? filemanager.contentsOfDirectory(atPath: dayPath) else { continue }
+            guard isRealDirectory(dayPath),
+                  let times = try? filemanager.contentsOfDirectory(atPath: dayPath)
+            else {
+                continue
+            }
             for time in times.filter(isTimeDirectory).sorted(by: >) {
-                sessionDirs.append((dayPath as NSString).appendingPathComponent(time))
+                let sessionDir = (dayPath as NSString).appendingPathComponent(time)
+                if isRealDirectory(sessionDir) {
+                    sessionDirs.append(sessionDir)
+                }
             }
         }
         return sessionDirs
     }
 
+    /// True for a name of the exact form YYYY-MM-DD that is a real date
     static func isDayDirectory(_ name: String) -> Bool {
-        return name.count == 10 && dayFormatter.date(from: name) != nil
+        let characters = Array(name.utf8)
+        guard characters.count == 10 else { return false }
+        for (index, character) in characters.enumerated() {
+            let isDigit = character >= UInt8(ascii: "0") && character <= UInt8(ascii: "9")
+            if [4, 7].contains(index) ? character != UInt8(ascii: "-") : !isDigit {
+                return false
+            }
+        }
+        guard let date = dayFormatter.date(from: name) else { return false }
+        return dayFormatter.string(from: date) == name
+    }
+
+    /// True if path is a directory itself, and not a link to one
+    static func isRealDirectory(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
     }
 
     static func isTimeDirectory(_ name: String) -> Bool {
         let parts = name.split(separator: "_", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts[0].count == 4,
-              parts[0].allSatisfy(\.isNumber),
+        guard parts[0].utf8.count == 4,
+              parts[0].utf8.allSatisfy({ $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") }),
               let time = Int(parts[0]),
               time / 100 < 24,
               time % 100 < 60
@@ -790,7 +870,7 @@ extension SessionLog {
             return false
         }
         if parts.count == 2 {
-            return parts[1].count == 1 && Int(parts[1]) != nil
+            return parts[1].utf8.count == 1 && Int(parts[1]) != nil
         }
         return true
     }
@@ -800,9 +880,15 @@ extension SessionLog {
         return max(intPref("SessionLogRetentionDays") ?? defaultRetentionDays, 1)
     }
 
+    /// Whether session logs are written at all (WriteSessionLogs preference)
+    static func sessionLogsEnabled() -> Bool {
+        return boolPref("WriteSessionLogs") ?? true
+    }
+
     /// Removes the session directories of days older than the retention
-    /// period. Only directories named YYYY-MM-DD are considered, so the
-    /// other contents of logsDir are never touched.
+    /// period. Only session directories (YYYY-MM-DD/HHMM, as created by
+    /// start()) are removed, and a day directory only once it is empty, so
+    /// nothing else in logsDir is ever touched. Links are not followed.
     static func pruneOldSessions(in logsDir: String, olderThanDays days: Int = retentionDays(), now: Date = Date()) {
         let filemanager = FileManager.default
         guard let entries = try? filemanager.contentsOfDirectory(atPath: logsDir),
@@ -811,9 +897,21 @@ extension SessionLog {
             return
         }
         for entry in entries where isDayDirectory(entry) {
-            if let day = dayFormatter.date(from: entry), day < cutoff {
-                try? filemanager.removeItem(atPath: (logsDir as NSString).appendingPathComponent(entry))
+            let dayPath = (logsDir as NSString).appendingPathComponent(entry)
+            guard let day = dayFormatter.date(from: entry), day < cutoff,
+                  isRealDirectory(dayPath),
+                  let times = try? filemanager.contentsOfDirectory(atPath: dayPath)
+            else {
+                continue
             }
+            for time in times where isTimeDirectory(time) {
+                let sessionDir = (dayPath as NSString).appendingPathComponent(time)
+                if isRealDirectory(sessionDir) {
+                    try? filemanager.removeItem(atPath: sessionDir)
+                }
+            }
+            // fails, as it should, if anything else is left in there
+            _ = rmdir(dayPath)
         }
     }
 
@@ -893,7 +991,7 @@ extension SessionLog {
 // MARK: - Helpers
 
 extension SessionLog {
-    static func environmentInfo() -> [String: JSONValue] {
+    static func environmentInfo() -> [String: SessionJSONValue] {
         var systemInfo = utsname()
         uname(&systemInfo)
         let architecture = withUnsafePointer(to: &systemInfo.machine) {
@@ -903,7 +1001,7 @@ extension SessionLog {
             $0.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) { String(cString: $0) }
         }
         let osVersion = ProcessInfo.processInfo.operatingSystemVersion
-        var info: [String: JSONValue] = [
+        var info: [String: SessionJSONValue] = [
             "hostname": .string(hostname),
             "user": .string(SCDynamicStoreCopyConsoleUser(nil, nil, nil) as String? ?? ""),
             "os_version": .string("\(osVersion.majorVersion).\(osVersion.minorVersion).\(osVersion.patchVersion)"),
