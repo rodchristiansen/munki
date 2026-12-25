@@ -91,9 +91,9 @@ func validateSourceAndDestination(mountpoint: String, item: PlistDict) -> (Bool,
     // source_item if not.
     var fullDestinationPath = ""
     if destinationItemName.isEmpty {
-        fullDestinationPath = (destinationPath as NSString).appendingPathComponent(baseName(sourceItemName))
+        fullDestinationPath = (destinationPath as NSString).appendingPathComponent(pathBaseName(sourceItemName))
     } else {
-        fullDestinationPath = (destinationPath as NSString).appendingPathComponent(baseName(destinationItemName))
+        fullDestinationPath = (destinationPath as NSString).appendingPathComponent(pathBaseName(destinationItemName))
     }
     return (true, sourceItemPath, fullDestinationPath)
 }
@@ -122,7 +122,7 @@ class DittoRunner: AsyncProcessRunner {
         return (lines, remainder)
     }
 
-    // ditto -V progress output goes to stderr(!)
+    /// ditto -V progress output goes to stderr(!)
     override func processError(_ str: String) {
         super.processError(str)
         let (lines, remainder) = linesAndRemainderOf(remainingErrorOutput + str)
@@ -233,8 +233,8 @@ func copyFromDmg(dmgPath: String, itemList: [PlistDict]) async -> Int {
 func createMissingDirs(_ path: String) -> Bool {
     let filemanager = FileManager.default
     if filemanager.fileExists(atPath: path) {
-        // the path exists; don't need to create anything
-        return true
+        // An existing non-directory cannot contain the requested path.
+        return pathIsDirectory(path, followSymlinks: true)
     }
     var parentPath = path
     // find a parent path that actually exists

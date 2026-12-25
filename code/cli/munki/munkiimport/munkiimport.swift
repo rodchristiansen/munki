@@ -391,6 +391,12 @@ struct MunkiImport: AsyncParsableCommand {
         let sigtermSrc = installSignalHandler(SIGTERM, cleanUpFunction: cleanupReadline)
         sigtermSrc.activate()
 
+        // No matter how we exit this function,
+        // clean up our temp dir which might contain dmgs we built
+        defer {
+            TempDir.shared.cleanUp()
+        }
+
         if munkiImportOptions.configure {
             let promptList = [
                 ("repo_url", "Repo URL (example: afp://munki.example.com/repo)"),
@@ -726,7 +732,7 @@ struct MunkiImport: AsyncParsableCommand {
            let name = pkginfo["name"] as? String
         {
             do {
-                let _ = try await convertAndInstallIcon(repo, name: name, iconPath: iconPath)
+                _ = try await convertAndInstallIcon(repo, name: name, iconPath: iconPath)
             } catch let error as MunkiError {
                 printStderr("Error importing \(iconPath): \(error.description)")
             }

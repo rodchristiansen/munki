@@ -174,20 +174,24 @@ func makeCatalogDB(_ repo: Repo) async throws -> CatalogDatabase {
         }
     } catch let error as MunkiError {
         throw CatalogError.readError(
-            description: "Could not read 'all' catalog: \(error.description)")
+            description: "Could not read 'all' catalog: \(error.description)"
+        )
     } catch {
         throw CatalogError.readError(
-            description: "Unexpected error while attempting to read 'all' catalog: \(error)")
+            description: "Unexpected error while attempting to read 'all' catalog: \(error)"
+        )
     }
 
     do {
         catalogItems = try readData(allCatalog) as? [PlistDict] ?? [PlistDict]()
     } catch let PlistError.readError(description) {
         throw CatalogError.decodeError(
-            description: "Could not decode data from catalogs/all: \(description)")
+            description: "Could not decode data from catalogs/all: \(description)"
+        )
     } catch {
         throw CatalogError.decodeError(
-            description: "Unexpected error when decoding data from catalogs/all: \(error)")
+            description: "Unexpected error when decoding data from catalogs/all: \(error)"
+        )
     }
 
     var pkgidTable = [String: IndexDict]()
@@ -273,15 +277,13 @@ func makeCatalogDB(_ repo: Repo) async throws -> CatalogDatabase {
         }
     }
 
-    let catalogDB = CatalogDatabase(
+    return CatalogDatabase(
         hashes: hashTable,
         receipts: pkgidTable,
         applications: appTable,
         installerItems: installerItemTable,
         items: catalogItems
     )
-
-    return catalogDB
 }
 
 /// Looks through repo catalogs looking for matching pkginfo
@@ -313,23 +315,21 @@ func findMatchingPkginfo(_ repo: Repo, _ pkginfo: PlistDict) async -> PlistDict?
     // do we have an item with matching receipts?
     if let receipts = pkginfo["receipts"] as? [PlistDict] {
         let pkgids = receipts.filter { $0.keys.contains("packageid") }.map { $0["packageid"] as? String ?? "" }
-        if !pkgids.isEmpty {
-            if let possibleMatches = catalogDB.receipts[pkgids[0]] {
-                var versions = possibleMatches.keys.map { MunkiVersion($0) }
-                // sort the versions descending
-                versions.sort { $0 > $1 }
-                for version in versions {
-                    guard let testPkgIndexes = possibleMatches[version.value] else { continue }
-                    for index in testPkgIndexes {
-                        let testPkgInfo = catalogDB.items[index]
-                        if let testReceipts = testPkgInfo["receipts"] as? [PlistDict] {
-                            let testPkgIds = testReceipts.filter
-                                { $0.keys.contains("packageid") }.map
-                                { $0["packageid"] as? String ?? "" }
-                            if Set(testPkgIds) == Set(pkgids) {
-                                // Return a deep copy to ensure memory independence from catalogDB
-                                return independentCopy(of: testPkgInfo)
-                            }
+        if !pkgids.isEmpty, let possibleMatches = catalogDB.receipts[pkgids[0]] {
+            var versions = possibleMatches.keys.map { MunkiVersion($0) }
+            // sort the versions descending
+            versions.sort { $0 > $1 }
+            for version in versions {
+                guard let testPkgIndexes = possibleMatches[version.value] else { continue }
+                for index in testPkgIndexes {
+                    let testPkgInfo = catalogDB.items[index]
+                    if let testReceipts = testPkgInfo["receipts"] as? [PlistDict] {
+                        let testPkgIds = testReceipts.filter
+                            { $0.keys.contains("packageid") }.map
+                            { $0["packageid"] as? String ?? "" }
+                        if Set(testPkgIds) == Set(pkgids) {
+                            // Return a deep copy to ensure memory independence from catalogDB
+                            return independentCopy(of: testPkgInfo)
                         }
                     }
                 }
@@ -440,10 +440,9 @@ func generatePNGFromStartOSInstallItem(_ repo: Repo, installerDMG: String, itemn
         if let appPath = findInstallMacOSApp(mountpoint),
            let iconPath = findIconForApp(appPath)
         {
-            let repoIconIdentifier = try await convertAndInstallIcon(
+            return try await convertAndInstallIcon(
                 repo, name: itemname, iconPath: iconPath
             )
-            return repoIconIdentifier
         }
         throw MunkiError("Unexpected error generating PNG from installer dmg")
     } catch let error as MunkiError {
@@ -617,55 +616,11 @@ func extractAndCopyIcon(_ repo: Repo, installerItem: String, pkginfo: PlistDict,
             return [importedPath]
         }
     case "":
-        let importedPaths = try await generatePNGsFromPkg(repo, itemPath: installerItem, pkginfo: pkginfo, importMultiple: importMultiple)
-        return importedPaths
+        return try await generatePNGsFromPkg(repo, itemPath: installerItem, pkginfo: pkginfo, importMultiple: importMultiple)
     default:
         throw MunkiError("Can't generate icons for installer_type \(installerType)")
     }
     return [String]()
-}
-
-/// A subclass of ProcessRunner to create disk images
-class HdiUtilCreateFromFolderRunner: ProcessRunner {
-    init(sourceDir: String, outputPath: String) {
-        let tool = "/usr/bin/hdiutil"
-        let arguments = ["create", "-fs", "HFS+", "-srcfolder", sourceDir, outputPath]
-        super.init(tool, arguments: arguments)
-    }
-
-    override func processError(_ str: String) {
-        super.processError(str)
-        printStderr(str, terminator: "")
-        fflush(stderr)
-    }
-
-    override func processOutput(_ str: String) {
-        super.processOutput(str)
-        print(str, terminator: "")
-        fflush(stderr)
-    }
-}
-
-/// Wraps dirPath (generally an app bundle or bundle-style pkg into a disk image.
-/// Returns path to the created dmg file
-/// It can take a while, depending on the size of the item
-func makeDmg(_ dirPath: String) -> String {
-    let itemname = (dirPath as NSString).lastPathComponent
-    print("Making disk image containing \(itemname)...")
-    let dmgName = (itemname as NSString).deletingPathExtension + ".dmg"
-    guard let tmpDir = TempDir.shared.makeTempDir() else {
-        printStderr("Disk image creation failed: Can't get a temporary directory")
-        return ""
-    }
-    let dmgPath = (tmpDir as NSString).appendingPathComponent(dmgName)
-    let dmgCreator = HdiUtilCreateFromFolderRunner(sourceDir: dirPath, outputPath: dmgPath)
-    dmgCreator.run()
-    if dmgCreator.results.exitcode != 0 {
-        printStderr("Disk image creation failed.")
-        return ""
-    }
-    print("Disk image created at: \(dmgPath)")
-    return dmgPath
 }
 
 /// Prompts the user for a subdirectory for the pkg and pkginfo

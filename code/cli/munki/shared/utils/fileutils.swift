@@ -26,9 +26,10 @@ func pathExists(_ path: String) -> Bool {
 
 /// Returns type of file at path
 func fileType(_ path: String) -> FileAttributeType? {
-    if let fileTypeString = try? (FileManager.default.attributesOfItem(atPath: path) as NSDictionary).fileType() {
-        // convert string to FileAttributeType
-        return FileAttributeType(rawValue: fileTypeString)
+    if let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+       let fileTypeString = attrs[.type] as? FileAttributeType
+    {
+        return fileTypeString
     }
     return nil
 }
@@ -64,8 +65,7 @@ func pathIsDirectory(_ path: String, followSymlinks: Bool = false) -> Bool {
                     // need to convert to standardized absolute path
                     let parentDir = dirName(path)
                     let fullPath = (parentDir as NSString).appendingPathComponent(target)
-                    let standardizedPath = (fullPath as NSString).standardizingPath
-                    return pathIsDirectory(standardizedPath, followSymlinks: true)
+                    return pathIsDirectory(fullPath, followSymlinks: true)
                 }
             }
         }
@@ -79,8 +79,8 @@ func pathIsExecutableFile(_ path: String) -> Bool {
         return false
     }
     do {
-        let attributes = try FileManager.default.attributesOfItem(atPath: path) as NSDictionary
-        let mode = attributes.filePosixPermissions()
+        let attributes = try FileManager.default.attributesOfItem(atPath: path)
+        let mode = attributes[.posixPermissions] as? Int ?? 0
         return Int32(mode) & X_OK != 0
     } catch {
         // fall through
@@ -88,10 +88,44 @@ func pathIsExecutableFile(_ path: String) -> Bool {
     return false
 }
 
+/// Returns true if path is a bundle-style directory.
+func pathIsBundle(_ path: String) -> Bool {
+    let bundleExtensions = ["action",
+                            "app",
+                            "bundle",
+                            "clr",
+                            "colorPicker",
+                            "component",
+                            "dictionary",
+                            "docset",
+                            "framework",
+                            "fs",
+                            "kext",
+                            "loginPlugin",
+                            "mdiimporter",
+                            "monitorPanel",
+                            "mpkg",
+                            "osax",
+                            "pkg",
+                            "plugin",
+                            "prefPane",
+                            "qlgenerator",
+                            "saver",
+                            "service",
+                            "slideSaver",
+                            "SpeechRecognizer",
+                            "SpeechSynthesizer",
+                            "SpeechVoice",
+                            "spreporter",
+                            "wdgt"]
+    return pathIsDirectory(path) &&
+        bundleExtensions.contains((path as NSString).pathExtension)
+}
+
 /// Returns size of file in bytes
 func getSizeOfFile(_ path: String) -> Int {
     if let attributes = try? FileManager.default.attributesOfItem(atPath: path) {
-        return Int((attributes as NSDictionary).fileSize())
+        return attributes[.size] as? Int ?? 0
     }
     return 0
 }
@@ -107,8 +141,8 @@ func getSizeOfDirectory(_ path: String) -> Int {
         if pathIsRegularFile(fullpath),
            let attributes = try? filemanager.attributesOfItem(atPath: fullpath)
         {
-            let filesize = (attributes as NSDictionary).fileSize()
-            totalSize += Int(filesize)
+            let filesize = attributes[.size] as? Int ?? 0
+            totalSize += filesize
         }
     }
     return totalSize
@@ -125,7 +159,7 @@ func getSize(_ path: String) -> Int {
     return 0
 }
 
-// Returns absolute path to item referred to by path
+/// Returns absolute path to item referred to by path
 func getAbsolutePath(_ path: String) -> String {
     if (path as NSString).isAbsolutePath {
         return ((path as NSString).standardizingPath as NSString).resolvingSymlinksInPath
@@ -133,6 +167,26 @@ func getAbsolutePath(_ path: String) -> String {
     let cwd = FileManager.default.currentDirectoryPath
     let composedPath = (cwd as NSString).appendingPathComponent(path)
     return ((composedPath as NSString).standardizingPath as NSString).resolvingSymlinksInPath
+}
+
+/// Returns the canonical form of `path`, with every symlink and "." and ".." resolved,
+/// or nil if the path doesn't exist
+func canonicalPath(_ path: String) -> String? {
+    var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+    guard realpath(path, &buffer) != nil else { return nil }
+    return String(cString: buffer)
+}
+
+/// Returns true if `path`, after resolving every symlink and ".." in it, is inside `directory`
+/// (which is resolved too). A path that doesn't exist is not inside anything.
+func pathResolvesInside(_ path: String, directory: String) -> Bool {
+    guard let resolvedPath = canonicalPath(path),
+          let resolvedDirectory = canonicalPath(directory)
+    else {
+        return false
+    }
+    let prefix = resolvedDirectory.hasSuffix("/") ? resolvedDirectory : resolvedDirectory + "/"
+    return resolvedPath.hasPrefix(prefix)
 }
 
 /// Remove items in dirPath that aren't in the keepList
@@ -163,7 +217,8 @@ func cleanUpDir(_ dirPath: String, keeping keepList: [String]) {
     }
 }
 
-/// Return a basename string.
+/// Return a basename string; String is treated as a URL string;
+/// falls back to treating the string as a path if it won't parse as a URL.
 /// Examples:
 ///    "http://foo/bar/path/foo.dmg" => "foo.dmg"
 ///    "/path/foo.dmg" => "foo.dmg"
@@ -173,6 +228,16 @@ func baseName(_ str: String) -> String {
     } else {
         return (str as NSString).lastPathComponent
     }
+}
+
+/// Return the last component of a filesystem path.
+/// Unlike baseName, the string is never interpreted as a URL, so characters like
+/// '#', '?' and '%' in file names are preserved.
+/// Examples:
+///    "/path/foo#1.dmg" => "foo#1.dmg"
+///    "/path/a%20b.pkg" => "a%20b.pkg"
+func pathBaseName(_ path: String) -> String {
+    return (path as NSString).lastPathComponent
 }
 
 /// Return a dirname string.
@@ -199,16 +264,16 @@ func currentExecutableDir(appendingPathComponent: String = "") -> String {
 /// escalated execution of arbitrary code.
 func verifyPathOwnershipAndPermissions(_ path: String) -> Bool {
     let filemanager = FileManager.default
-    var attributes: NSDictionary
+    var attributes: [FileAttributeKey: Any]
     do {
-        attributes = try filemanager.attributesOfItem(atPath: path) as NSDictionary
+        attributes = try filemanager.attributesOfItem(atPath: path)
     } catch {
         printStderr("\(path): could not get filesystem attributes")
         return false
     }
-    let owner = attributes.fileOwnerAccountName()
-    let group = attributes.fileGroupOwnerAccountName()
-    let mode = attributes.filePosixPermissions()
+    let owner = attributes[.ownerAccountName] as? String
+    let group = attributes[.groupOwnerAccountName] as? String
+    let mode = attributes[.posixPermissions] as? Int ?? 0
     if owner != "root" {
         printStderr("\(path) owner is not root!")
         return false
@@ -217,7 +282,7 @@ func verifyPathOwnershipAndPermissions(_ path: String) -> Bool {
         printStderr("\(path) group is not in wheel or admin!")
         return false
     }
-    if UInt16(mode) & S_IWOTH != 0 {
+    if mode_t(mode) & S_IWOTH != 0 {
         printStderr("\(path) is world writable!")
         return false
     }
@@ -267,9 +332,7 @@ func listFilesRecursively(_ top: String, followLinks: Bool = true, skipDotFiles:
         }
         // avoids a stat call for most directory entries
         let entryType = dir_entry.pointee.d_type
-        guard let entryName else { continue }
-        guard entryName != "." else { continue }
-        guard entryName != ".." else { continue }
+        guard let entryName, entryName != ".", entryName != ".." else { continue }
         if skipDotFiles, entryName.hasPrefix(".") {
             continue
         }
@@ -281,10 +344,10 @@ func listFilesRecursively(_ top: String, followLinks: Bool = true, skipDotFiles:
         if entryType == DT_UNKNOWN || entryType == DT_LNK {
             // need to find the type of the unknown item or the symlink's target
             let itemPath = (top as NSString).appendingPathComponent(entryName)
-            let sb = UnsafeMutablePointer<stat>.allocate(capacity: 1)
-            stat(itemPath, sb)
-            let isDir = sb.pointee.st_mode & S_IFDIR == S_IFDIR
-            sb.deallocate()
+            // (if stat fails, as it does for a dangling symlink, it's not a directory; it's listed
+            // as a file, so that whatever uses it finds out that it can't be read)
+            var sb = stat()
+            let isDir = stat(itemPath, &sb) == 0 && (sb.st_mode & S_IFMT) == S_IFDIR
             if isDir {
                 if entryType == DT_LNK, !followLinks {
                     // don't follow symlinks to directories

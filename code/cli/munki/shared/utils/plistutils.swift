@@ -43,12 +43,11 @@ func deserialize(_ data: Data?) throws -> Any? {
             // when bridging between Objective-C NSDictionary/NSArray and Swift types.
             // The mutableContainers option can cause ARC reference counting issues
             // when Swift code accesses values from the returned dictionaries.
-            let dataObject = try PropertyListSerialization.propertyList(
+            return try PropertyListSerialization.propertyList(
                 from: data!,
                 options: [],
                 format: nil
             )
-            return dataObject
         } catch {
             throw PlistError.readError(description: "\(error)")
         }
@@ -102,12 +101,11 @@ func readPlist(fromString string: String) throws -> Any? {
 /// Attempt to convert a PropertyList object into a data representation
 func serialize(_ plist: Any) throws -> Data {
     do {
-        let plistData = try PropertyListSerialization.data(
+        return try PropertyListSerialization.data(
             fromPropertyList: plist,
             format: PropertyListSerialization.PropertyListFormat.xml,
             options: 0
         )
-        return plistData
     } catch {
         throw PlistError.writeError(description: "\(error)")
     }

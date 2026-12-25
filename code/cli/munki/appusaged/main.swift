@@ -21,6 +21,8 @@ import Foundation
 
 private let DEBUG = false
 private let APPNAME = "appusaged"
+private let MAX_REQUEST_SIZE = 16384
+private let READ_TIMEOUT = 2 // seconds
 
 class AppUsageHandlerError: MunkiError {}
 
@@ -41,30 +43,33 @@ class AppUsageHandler {
         var description = String(describing: request)
         description = description.replacingOccurrences(of: "\n    ", with: " ")
         description = description.replacingOccurrences(of: "\n", with: " ")
-        return description
+        return sanitizedForLog(description)
     }
 
     /// Handle a usage request
     func handle() throws {
-        if let event = request["event"] as? String {
-            if ["install", "remove"].contains(event) {
-                // record App install/removal request
-                server.log("App install/removal request from uid \(uid)")
-                server.log(requestDescription())
-                if let installRequest = request as? [String: String] {
-                    ApplicationUsageRecorder().log_install_request(installRequest)
-                }
-            } else {
-                // record app usage event
-                server.log("App usage event from uid \(uid)")
-                server.log(requestDescription())
-                if let appData = request["app_dict"] as? [String: String] {
-                    ApplicationUsageRecorder().log_application_usage(event: event, appData: appData)
-                }
-            }
-        } else {
+        guard let event = request["event"] as? String else {
             server.logError("No 'event' in request")
             throw AppUsageHandlerError("No 'event' in request")
+        }
+        if ["install", "remove"].contains(event) {
+            // record App install/removal request
+            server.log("App install/removal request from uid \(uid)")
+            server.log(requestDescription())
+            guard let installRequest = request as? [String: String] else {
+                server.logError("Install/removal request contains non-string values")
+                throw AppUsageHandlerError("Malformed install/removal request")
+            }
+            try ApplicationUsageRecorder().logInstallRequest(installRequest)
+        } else {
+            // record app usage event
+            server.log("App usage event from uid \(uid)")
+            server.log(requestDescription())
+            guard let appData = request["app_dict"] as? [String: String] else {
+                server.logError("Missing or malformed 'app_dict' in usage event")
+                throw AppUsageHandlerError("Missing or malformed 'app_dict'")
+            }
+            try ApplicationUsageRecorder().logApplicationUsage(event: event, appData: appData)
         }
     }
 }
@@ -81,19 +86,26 @@ class AppUsageServerRequestHandler {
     func handle() async {
         server.debugLog("Handling appusage request")
         let (uid, gid) = getpeerid()
+        // since any user can submit usage events, just log the info
         server.debugLog("Got request from uid \(uid), gid \(gid)")
         // read data
-        let requestData = try? readData(timeout: 1)
-
-        // try to parse it
-        guard let requestData else {
-            server.logError("Request data is nil")
-            try? sendString("ERROR:Empty request\n")
+        let requestData: Data
+        do {
+            requestData = try readData(maxsize: MAX_REQUEST_SIZE, timeout: READ_TIMEOUT)
+        } catch {
+            server.logError("Could not read request from uid \(uid): \(error)")
+            if let socketError = error as? UNIXDomainSocketError, socketError == .timeoutError {
+                try? sendString("ERROR:Timed out waiting for request\n")
+            } else {
+                try? sendString("ERROR:Could not read request\n")
+            }
             return
         }
+
+        // try to parse it
         guard let request = try? readPlist(fromData: requestData) as? PlistDict else {
             server.logError("Request is not a plist")
-            server.logError(String(decoding: requestData, as: UTF8.self))
+            server.logError(sanitizedForLog(String(decoding: requestData, as: UTF8.self)))
             try? sendString("ERROR:Malformed request: not a plist\n")
             return
         }
@@ -115,17 +127,17 @@ class AppUsageServerRequestHandler {
         }
     }
 
-    /// Reads data from the connected socket.
+    /// Reads a request from the connected socket; see UNIXDomainSocket.readRequest().
+    /// A request is complete when it parses as a plist.
     func readData(maxsize: Int = 1024, timeout: Int = 10) throws -> Data {
-        // read the data
-        do {
-            let data = try clientSocket.read(maxsize: maxsize, timeout: timeout)
-            server.debugLog("Received: \(data.count) bytes")
-            return data
-        } catch let e as UNIXDomainSocketError {
-            server.logError("Error reading from socket or connection closed")
-            throw e
-        }
+        let data = try clientSocket.readRequest(
+            maxsize: maxsize,
+            timeout: timeout,
+            isComplete: { (try? readPlist(fromData: $0)) != nil },
+            onReadError: { server.logError("Error reading from socket or connection closed: \($0)") }
+        )
+        server.debugLog("Received: \(data.count) bytes")
+        return data
     }
 
     /// Sends the provided data to the connected client.
@@ -135,18 +147,20 @@ class AppUsageServerRequestHandler {
         do {
             let bytesWritten = try clientSocket.write(data: data)
             server.debugLog("\(bytesWritten) bytes written")
-        } catch let e as UNIXDomainSocketError {
+        } catch let e {
             server.logError("Error sending data")
             throw e
         }
     }
 
-    func verifyRequestSyntax(_ request: Any) -> (Bool, String) {
-        if request is PlistDict {
-            return (true, "")
+    /// Checks that a request has the keys and value types the recorder needs,
+    /// and that no field is unreasonably long.
+    /// Returns (true, "") if valid, or (false, reason) if not.
+    func verifyRequestSyntax(_ request: PlistDict) -> (Bool, String) {
+        if let problem = appUsageRequestError(request) {
+            return (false, problem)
         }
-        server.logError(String(describing: request))
-        return (false, "Request is not a plist dictionary")
+        return (true, "")
     }
 
     /// returns uid and gid of peer (client)
@@ -215,40 +229,35 @@ func main() async -> Int32 {
     // check to see if we're root
     if NSUserName() != "root" {
         printStderr("You must run this as root!")
-        usleep(1_000_000 * 10)
+        // sleep to make launchd happy
+        sleep(10)
         return -1
     }
 
     if !verifyExecutableOwnershipAndPermissions() {
-        usleep(1_000_000 * 10)
+        // sleep to make launchd happy
+        sleep(10)
         return -1
     }
 
     // get socket file descriptor from launchd
     guard let socketFD = try? getSocketFd(APPNAME) else {
         munkiLog("Could not get socket descriptor from launchd", logFile: APPUSAGED_LOGFILENAME)
-        usleep(1_000_000 * 10)
-        return -1
+        // sleep to make launchd happy
+        sleep(10)
+        return 1
     }
 
-    /*
-     guard let daemon = try? AppUsageServer(socketPath: "/Users/Shared/appusaged.socket", debug: DEBUG)
-     else {
-          munkiLog("Could not initialize \(APPNAME)", logFile: LOGFILENAME)
-          return -1
-      }
-     */
     let daemon = AppUsageServer(fd: socketFD, debug: DEBUG)
     daemon.rotateServerLog()
-    // daemon.log("\(APPNAME) starting")
     do {
         try await daemon.run(withTimeout: 10)
-        // try await daemon.run()
     } catch {
         daemon.logError("\(APPNAME) failed: \(error)")
+        return 1
     }
     return 0
 }
 
-/// run it!
+// run it!
 await exit(main())

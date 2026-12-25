@@ -26,6 +26,7 @@ let DEFAULT_INSECURE_REPO_URL = "http://munki/repo"
 let DEFAULT_PREFS: [String: Any] = [
     // "AdditionalHttpHeaders": None,
     "AggressiveUpdateNotificationDays": 14,
+    "AllowLowDataOverride": true,
     "AppleSoftwareUpdatesIncludeMajorOSUpdates": false,
     "AppleSoftwareUpdatesOnly": false,
     // "CatalogURL": None,
@@ -52,6 +53,7 @@ let DEFAULT_PREFS: [String: Any] = [
     "LoopMaxTime": 7,
     "LoopReprobeHours": 24,
     "ManagedInstallDir": DEFAULT_MANAGED_INSTALLS_DIR,
+    "MaxSizeOverLowDataConnection": -1,
     "MSCAllowNotificationWindow": false,
     "MSCAllowedNotificationWindowStart": 0,
     "MSCAllowedNotificationWindowEnd": 24,
@@ -85,6 +87,7 @@ let CONFIG_KEY_NAMES = [
     "AdditionalHttpHeaders",
     "AdditionalHttpHeadersHttpsOnly",
     "AggressiveUpdateNotificationDays",
+    "AllowLowDataOverride",
     "AppleSoftwareUpdatesIncludeMajorOSUpdates",
     "AppleSoftwareUpdatesOnly",
     "CatalogURL",
@@ -115,6 +118,7 @@ let CONFIG_KEY_NAMES = [
     "LoopReprobeHours",
     "ManagedInstallDir",
     "ManifestURL",
+    "MaxSizeOverLowDataConnection",
     "MSCAllowNotificationWindow",
     "MSCAllowedNotificationWindowStart",
     "MSCAllowedNotificationWindowEnd",
@@ -160,13 +164,13 @@ func setPref(_ prefName: String, _ prefValue: Any?) {
                 key, nil, BUNDLE_ID,
                 kCFPreferencesAnyUser, kCFPreferencesCurrentHost
             )
-            CFPreferencesAppSynchronize(BUNDLE_ID)
+            CFPreferencesSynchronize(BUNDLE_ID, kCFPreferencesAnyUser, kCFPreferencesCurrentHost)
         } else if let value = prefValue as CFPropertyList? {
             CFPreferencesSetValue(
                 key, value, BUNDLE_ID,
                 kCFPreferencesAnyUser, kCFPreferencesCurrentHost
             )
-            CFPreferencesAppSynchronize(BUNDLE_ID)
+            CFPreferencesSynchronize(BUNDLE_ID, kCFPreferencesAnyUser, kCFPreferencesCurrentHost)
         } else {
             // raise error about illegal value?
         }
@@ -186,13 +190,11 @@ func setPref(_ prefName: String, _ prefValue: Any?) {
 func pref(_ prefName: String) -> Any? {
     var prefValue: Any?
     prefValue = CFPreferencesCopyAppValue(prefName as CFString, BUNDLE_ID)
-    if prefValue == nil {
-        if let defaultValue = DEFAULT_PREFS[prefName] {
-            prefValue = defaultValue
-            // we're using a default value. We'll write it out to
-            // /Library/Preferences/<BUNDLE_ID>.plist for admin discoverability
-            setPref(prefName, defaultValue)
-        }
+    if prefValue == nil, let defaultValue = DEFAULT_PREFS[prefName] {
+        prefValue = defaultValue
+        // we're using a default value. We'll write it out to
+        // /Library/Preferences/<BUNDLE_ID>.plist for admin discoverability
+        setPref(prefName, defaultValue)
     }
     // prior Python implementation converted dates to strings; we won't do that
     /* if isinstance(pref_value, NSDate):

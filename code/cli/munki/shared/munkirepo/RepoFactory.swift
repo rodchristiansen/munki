@@ -26,7 +26,7 @@ private func loadRepoPlugin(at path: String) throws -> RepoPluginBuilder {
     typealias InitFunction = @convention(c) () -> UnsafeMutableRawPointer
 
     let openRes = dlopen(path, RTLD_NOW | RTLD_LOCAL)
-    if openRes != nil {
+    if let openRes {
         defer {
             dlclose(openRes)
         }
@@ -37,8 +37,7 @@ private func loadRepoPlugin(at path: String) throws -> RepoPluginBuilder {
         if sym != nil {
             let f: InitFunction = unsafeBitCast(sym, to: InitFunction.self)
             let pluginPointer = f()
-            let builder = Unmanaged<RepoPluginBuilder>.fromOpaque(pluginPointer).takeRetainedValue()
-            return builder
+            return Unmanaged<RepoPluginBuilder>.fromOpaque(pluginPointer).takeRetainedValue()
         } else {
             throw MunkiError("Could not find symbol \(symbolName) in lib: \(path)")
         }

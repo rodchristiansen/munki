@@ -183,9 +183,9 @@ func runInstaller(arguments: [String], environment: [String: String], pkgName: S
     return results.exitcode
 }
 
-// Uses the Apple installer to install the package or metapackage at pkgpath.
-// Returns a tuple:
-//    the installer return code and restart needed as a boolean.
+/// Uses the Apple installer to install the package or metapackage at pkgpath.
+/// Returns a tuple:
+///    the installer return code and restart needed as a boolean.
 func install(_ pkgpath: String, options: PlistDict = [:]) async -> (Int, Bool) {
     var restartNeeded = false
     let packageName = (pkgpath as NSString).lastPathComponent
@@ -241,12 +241,12 @@ func install(_ pkgpath: String, options: PlistDict = [:]) async -> (Int, Bool) {
     return (retcode, restartNeeded)
 }
 
-// The Python version of Munki would actually install _all_ the pkgs from a given
-// directory (which was usually the root of a mounted disk image). This was rarely
-// what was actually wanted. This version just installs the first installable item in
-// the directory.
-// Returns a tuple containing the exit code of the installer process and a boolean
-// indicating if a restart is needed
+/// The Python version of Munki would actually install _all_ the pkgs from a given
+/// directory (which was usually the root of a mounted disk image). This was rarely
+/// what was actually wanted. This version just installs the first installable item in
+/// the directory.
+/// Returns a tuple containing the exit code of the installer process and a boolean
+/// indicating if a restart is needed
 func installFromDirectory(_ directoryPath: String, options: PlistDict = [:]) async -> (Int, Bool) {
     if stopRequested() {
         return (0, false)
@@ -256,7 +256,14 @@ func installFromDirectory(_ directoryPath: String, options: PlistDict = [:]) asy
             let itempath = (directoryPath as NSString).appendingPathComponent(item)
             if hasValidDiskImageExt(item) {
                 display.info("Mounting disk image \(item)")
-                guard let mountpoint = try? mountdmg(itempath, useShadow: true, skipVerification: true) else {
+                // Note: we used to pass `useShadow: true` to the `mountdmg` function here.
+                // That behavior dates back to when we supported the proprietary Adobe installation
+                // methods and when we supported suppressing bundle relocation relocation for
+                // bundle-style packages -- in both cases we made modifications to installation files,
+                // which required treating otherwise read-only disk images as writable.
+                // Munki 7 does not support either of the above options, and so we should be able to
+                // always mount our disk images as read-only
+                guard let mountpoint = try? mountdmg(itempath, skipVerification: true) else {
                     display.error("No filesystems mounted from \(item)")
                     return (-1, false)
                 }

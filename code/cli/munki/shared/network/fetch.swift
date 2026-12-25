@@ -19,12 +19,12 @@
 
 import Foundation
 
-// XATTR name storing the ETAG of the file when downloaded via http(s).
-// let XATTR_ETAG = "com.googlecode.munki.etag"
-// XATTR name storing the sha256 of the file after original download by munki.
+/// XATTR name storing the ETAG of the file when downloaded via http(s).
+/// let XATTR_ETAG = "com.googlecode.munki.etag"
+/// XATTR name storing the sha256 of the file after original download by munki.
 let XATTR_SHA = "com.googlecode.munki.sha256"
 
-// default value for User-Agent header
+/// default value for User-Agent header
 let DEFAULT_USER_AGENT = "managedsoftwareupdate/\(getVersion()) Darwin/\(uname_release())"
 
 enum FetchError: Error {
@@ -108,7 +108,7 @@ func storeCachedChecksum(toPath path: String, hash: String? = nil) -> String? {
     let fhash: String = if let hash {
         hash
     } else {
-        sha256hash(file: path)
+        sha256hash(file: path) ?? ""
     }
     if fhash.count == 64, let data = fhash.data(using: .utf8) {
         do {
@@ -149,7 +149,7 @@ func verifySoftwarePackageIntegrity(_ path: String, expectedHash: String, always
     let itemName = (path as NSString).lastPathComponent
     var calculatedHash = ""
     if alwaysHash {
-        calculatedHash = sha256hash(file: path)
+        calculatedHash = sha256hash(file: path) ?? ""
     }
     switch mode.lowercased() {
     case "none":
@@ -159,7 +159,8 @@ func verifySoftwarePackageIntegrity(_ path: String, expectedHash: String, always
         if !expectedHash.isEmpty {
             display.minorStatus("Verifying package integrity...")
             if calculatedHash.isEmpty {
-                calculatedHash = sha256hash(file: path)
+                // (if the file can't be read the hash stays empty, and fails to match)
+                calculatedHash = sha256hash(file: path) ?? ""
             }
             if expectedHash == calculatedHash {
                 return (true, calculatedHash)
@@ -175,7 +176,8 @@ func verifySoftwarePackageIntegrity(_ path: String, expectedHash: String, always
             }
             // mode is "hash"
             display.warning(
-                "Expected hash value missing for \(itemName) -- package integrity verification skipped.")
+                "Expected hash value missing for \(itemName) -- package integrity verification skipped."
+            )
             return (true, calculatedHash)
         }
     default:
@@ -267,7 +269,7 @@ func getURL(
     message: String = "",
     onlyIfNewer: Bool = false,
     resume: Bool = false,
-    followRedirects: String = "none",
+    followRedirects: String = "none"
 ) throws -> [String: String] {
     let tempDownloadPath = destinationPath + ".download"
     if pathExists(tempDownloadPath), !resume {
@@ -356,13 +358,18 @@ func getURL(
             errorDescription = urlError.localizedDescription
             display.detail("Download error \(errorCode): \(errorDescription)")
         } else {
-            // Not a URLError: name the domain and code, otherwise a POSIX
-            // "File exists" from the session layer is indistinguishable from
-            // a network fault in the report.
-            let nsError = error as NSError
-            errorCode = nsError.code
-            errorDescription = "\(nsError.domain) \(nsError.code): \(error.localizedDescription)"
-            display.detail("Download error: \(errorDescription)")
+            // not a URLError -- most usefully a POSIX errno from the socket
+            // layer, so report the domain and code and not just the
+            // description, which on its own can be very misleading
+            errorCode = error.code
+            errorDescription = error.localizedDescription
+            display.detail("Download error \(error.domain) \(errorCode): \(errorDescription)")
+        }
+        if let underlyingError = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+            display.detail(
+                "Underlying error \(underlyingError.domain) \(underlyingError.code): " +
+                    "\(underlyingError.localizedDescription)"
+            )
         }
         if session.SSLerror != 0 {
             errorCode = session.SSLerror
@@ -422,7 +429,7 @@ func getHTTPfileIfChangedAtomically(
     customHeaders: [String]? = nil,
     message: String = "",
     resume: Bool = false,
-    followRedirects: String = "none",
+    followRedirects: String = "none"
 ) throws -> Bool {
     var getOnlyIfNewer = false
     if pathExists(destinationPath) {
@@ -611,7 +618,7 @@ func getResourceIfChangedAtomically(
     message: String = "",
     resume: Bool = false,
     verify: Bool = false,
-    followRedirects: String? = nil,
+    followRedirects: String? = nil
 ) throws -> Bool {
     guard let resolvedURL = URL(string: url) else {
         throw FetchError.connection(errorCode: -1, description: "Invalid URL: \(url)")

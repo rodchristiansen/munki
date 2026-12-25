@@ -109,7 +109,8 @@ func processLocalOnlyManifest(catalogList: [String], installInfo: inout PlistDic
     }
 
     let localOnlyManifestPath = managedInstallsDir(
-        subpath: "manifests/" + localOnlyManifestName)
+        subpath: "manifests/" + localOnlyManifestName
+    )
     if !pathExists(localOnlyManifestPath) {
         display.debug1("LocalOnlyManifest \(localOnlyManifestName) is defined but is not present. Skipping.")
         return
@@ -129,7 +130,7 @@ func processLocalOnlyManifest(catalogList: [String], installInfo: inout PlistDic
             localOnlyManifest[key] = nil
         }
     }
-    for key in ["managed_installs", "managed_uninstalls", "managed_updates", "optional_installs", "default_installs", "featured_items"] {
+    for key in ["managed_installs", "managed_uninstalls", "managed_updates", "optional_installs", "optional_uninstalls", "default_installs", "featured_items"] {
         display.info("Processing \(key) in \(localOnlyManifestName)")
         _ = try await processManifest(
             localOnlyManifest,
@@ -145,7 +146,7 @@ func processLocalOnlyManifest(catalogList: [String], installInfo: inout PlistDic
 }
 
 /// processes the SelfServeManifest if present
-func processSelfServeManifest(mainManifest: PlistDict, installInfo: inout PlistDict) async throws {
+func processSelfServeManifest(mainManifest: PlistDict, mainManifestName: String, installInfo: inout PlistDict) async throws {
     guard let parentCatalogs = mainManifest["catalogs"] as? [String] else {
         display.error("Primary manifest has no catalogs")
         return
@@ -158,7 +159,8 @@ func processSelfServeManifest(mainManifest: PlistDict, installInfo: inout PlistD
     _ = try await processManifest(
         mainManifest,
         forKey: "default_installs",
-        installInfo: &installInfo
+        installInfo: &installInfo,
+        manifestName: mainManifestName
     )
 
     let selfServeManifestPath = selfServiceManifestPath()
@@ -224,6 +226,18 @@ func processSelfServeManifest(mainManifest: PlistDict, installInfo: inout PlistD
         }
         installInfo["optional_installs"] = optionalInstalls
     }
+
+    // update optional_uninstalls with removal info
+    if var optionalUninstalls = installInfo["optional_uninstalls"] as? [PlistDict] {
+        let removals = installInfo["removals"] as? [PlistDict] ?? []
+        for (index, item) in optionalUninstalls.enumerated() {
+            let installed = item["installed"] as? Bool ?? false
+            if installed, itemInInstallInfo(item, theList: removals) {
+                optionalUninstalls[index]["will_be_removed"] = true
+            }
+        }
+        installInfo["optional_uninstalls"] = optionalUninstalls
+    }
 }
 
 enum UpdateCheckResult: Int {
@@ -258,11 +272,13 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
     var success = true
 
     var mainManifestPath = ""
+    var mainManifestName = ""
     if let localManifestPath {
         mainManifestPath = localManifestPath
+        mainManifestName = pathBaseName(localManifestPath)
     } else {
         do {
-            mainManifestPath = try getPrimaryManifest(alternateIdentifier: clientID)
+            (mainManifestPath, mainManifestName) = try getPrimaryManifest(alternateIdentifier: clientID)
         } catch let err {
             // Offline, timed out or the connection dropped: the machine is not
             // broken and neither is the repo, so this is a deferred check rather
@@ -310,6 +326,7 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
         "managed_installs": [PlistDict](),
         "managed_updates": [String](),
         "optional_installs": [PlistDict](),
+        "optional_uninstalls": [PlistDict](),
         "problem_items": [PlistDict](),
         "processed_installs": [String](),
         "processed_uninstalls": [String](),
@@ -320,13 +337,18 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
     // recreate if still valid
     removeStagedOSInstallerInfo()
 
+    // copy any user-approved low-data download overrides into place before we
+    // process installs, so deferral decisions honour them for every item
+    updateLowDataOverrides()
+
     do {
         // check managed_installs
         display.detail("**Checking for installs**")
         _ = try await processManifest(
             mainManifest,
             forKey: "managed_installs",
-            installInfo: &installInfo
+            installInfo: &installInfo,
+            manifestName: mainManifestName
         )
         if stopRequested() {
             return .noUpdatesAvailable
@@ -344,7 +366,8 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
         _ = try await processManifest(
             mainManifest,
             forKey: "managed_uninstalls",
-            installInfo: &installInfo
+            installInfo: &installInfo,
+            manifestName: mainManifestName
         )
         if stopRequested() {
             return .noUpdatesAvailable
@@ -372,7 +395,8 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
         _ = try await processManifest(
             mainManifest,
             forKey: "managed_updates",
-            installInfo: &installInfo
+            installInfo: &installInfo,
+            manifestName: mainManifestName
         )
         if stopRequested() {
             return .noUpdatesAvailable
@@ -386,11 +410,24 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
             return .noUpdatesAvailable
         }
 
+        // build list of optional uninstalls (must run before optional_installs
+        // so that processOptionalInstall can skip items already in optional_uninstalls)
+        _ = try await processManifest(
+            mainManifest,
+            forKey: "optional_uninstalls",
+            installInfo: &installInfo,
+            manifestName: mainManifestName
+        )
+        if stopRequested() {
+            return .noUpdatesAvailable
+        }
+
         // build list of optional installs
         _ = try await processManifest(
             mainManifest,
             forKey: "optional_installs",
-            installInfo: &installInfo
+            installInfo: &installInfo,
+            manifestName: mainManifestName
         )
         if stopRequested() {
             return .noUpdatesAvailable
@@ -400,7 +437,8 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
         _ = try await processManifest(
             mainManifest,
             forKey: "featured_items",
-            installInfo: &installInfo
+            installInfo: &installInfo,
+            manifestName: mainManifestName
         )
         if stopRequested() {
             return .noUpdatesAvailable
@@ -426,7 +464,7 @@ func checkForUpdates(clientID: String? = nil, localManifestPath: String? = nil) 
 
         // now process any self-serve choices
         try await processSelfServeManifest(
-            mainManifest: mainManifest, installInfo: &installInfo
+            mainManifest: mainManifest, mainManifestName: mainManifestName, installInfo: &installInfo
         )
 
         // filter managed_installs to get items already installed
