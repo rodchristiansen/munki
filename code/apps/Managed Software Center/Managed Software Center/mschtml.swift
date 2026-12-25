@@ -79,6 +79,10 @@ func buildPage(_ filename: String) throws {
         try buildUpdatesPage()
     case "updatedetail":
         try buildUpdateDetailPage(value)
+    case "history":
+        try buildHistoryPage()
+    case "historydetail":
+        try buildHistoryDetailPage(value)
     default:
         try buildItemNotFoundPage(filename)
     }
@@ -619,6 +623,48 @@ func buildMyItemsRows() -> String {
         myitems_rows = status_results_template.substitute(alert)
     }
     return myitems_rows
+}
+
+func buildHistoryPage() throws {
+    // Builds "History" page, which lists past managedsoftwareupdate runs
+    let page = GenericItem()
+    page["history_header_label"] = MSCLocalizedString(
+        "History", comment: "History label")
+    page["history_rows"] = buildHistoryRows()
+
+    let additional_templates = BaseItem(["footer": getRawTemplate("footer_template.html")])
+    try generatePage(named: "history.html",
+                     fromTemplate: "history_template.html",
+                     usingItem: page,
+                     additionalTemplates: additional_templates)
+}
+
+func buildHistoryRows() -> String {
+    // Returns HTML for the runs on the 'History' page
+    let managedinstallbase = munkiPref("ManagedInstallDir") as? String ?? ""
+    return buildHistoryRowsHTML(getHistorySessions(managedInstallDir: managedinstallbase))
+}
+
+func buildHistoryDetailPage(_ session_id: String) throws {
+    // Builds a page showing what a single managedsoftwareupdate run did
+    msc_debug_log("buildHistoryDetailPage for \(session_id)")
+    let page_name = "historydetail-\(session_id).html"
+    let managedinstallbase = munkiPref("ManagedInstallDir") as? String ?? ""
+    let sessions = getHistorySessions(managedInstallDir: managedinstallbase)
+    guard isValidHistorySessionID(session_id),
+          let session = sessions.first(where: { $0.sessionId == session_id })
+    else {
+        msc_debug_log("No record of session \(session_id)")
+        try buildItemNotFoundPage(page_name)
+        return
+    }
+    let events = getHistoryEvents(forSession: session_id, managedInstallDir: managedinstallbase)
+    let page = GenericItem(historyDetailPageValues(session: session, events: events))
+    let additional_templates = BaseItem(["footer": getRawTemplate("footer_template.html")])
+    try generatePage(named: page_name,
+                     fromTemplate: "historydetail_template.html",
+                     usingItem: page,
+                     additionalTemplates: additional_templates)
 }
 
 func buildUpdatesPage() throws {

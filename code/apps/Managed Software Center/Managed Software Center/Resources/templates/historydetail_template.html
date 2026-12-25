@@ -1,0 +1,57 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+<html lang="en" data-theme="${data_theme}">
+<head>
+
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+
+    <title>${date_text}</title>
+
+    <link charset="utf-8" rel="stylesheet" type="text/css" href="static/base.css" />
+    <link charset="utf-8" rel="stylesheet" type="text/css" href="static/updates.css" />
+    <link charset="utf-8" rel="stylesheet" type="text/css" href="static/history.css" />
+
+    <script type="text/javascript" charset="utf-8" src="static/integration.js"></script>
+</head>
+
+<body class="grouping">
+    <div id="page">
+        <div id="wrapper">
+            <div id="content">
+                <div id="history-detail" class="main">
+                    <div class="lockup-container installations content" data-columns-current="1">
+                        <div class="title">
+                            <h2>${date_text}</h2>
+                        </div>
+                        <div class="content-and-controls history">
+                            <p class="history-result">
+                                <span class="history-status ${status_class}">${status_text}</span>
+                                <span class="history-changes">${changes_text}</span>
+                            </p>
+                            <p class="history-note ${hide_note}">${note_text}</p>
+                            <dl class="history-facts">
+                                ${facts}
+                            </dl>
+                            <div class="history-section">
+                                <h3>${items_label}</h3>
+                                <p class="history-empty ${hide_no_items}">${no_items_text}</p>
+                                ${item_rows}
+                            </div>
+                            <div class="history-section ${hide_errors}">
+                                <h3>${errors_label}</h3>
+                                ${error_rows}
+                            </div>
+                            <div class="history-section ${hide_warnings}">
+                                <h3>${warnings_label}</h3>
+                                ${warning_rows}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <footer>
+        ${footer}
+    </footer>
+</body>
+</html>

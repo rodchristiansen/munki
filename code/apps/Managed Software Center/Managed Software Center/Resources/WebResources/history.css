@@ -1,0 +1,211 @@
+/*
+ ** history.css for Managed Software Center.app
+ */
+
+html {
+    --history-secondary-color: hsl(0, 0%, 36%);
+    --history-row-hover: hsla(0, 0%, 0%, 0.05);
+    --history-succeeded-color: hsl(135, 64%, 30%);
+    --history-problems-color: hsl(32, 100%, 32%);
+    --history-failed-color: var(--text-color-warning);
+}
+
+html[data-theme='dark'] {
+    --history-secondary-color: hsl(0, 0%, 72%);
+    --history-row-hover: hsla(0, 0%, 100%, 0.08);
+    --history-succeeded-color: hsl(135, 59%, 58%);
+    --history-problems-color: hsl(36, 100%, 60%);
+}
+
+div.history {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-color-normal);
+}
+
+div.lockup-container div.history div.status-results>p {
+    color: var(--history-secondary-color);
+}
+
+/* list of runs */
+
+.history-row {
+    display: grid;
+    grid-template-columns: minmax(190px, 1.2fr) minmax(100px, 1fr) minmax(130px, 1.1fr) minmax(100px, 1.5fr) 76px;
+    column-gap: 16px;
+    align-items: center;
+    padding: 9px 8px;
+    border-bottom: 1px solid var(--line-color);
+    color: var(--text-color-normal);
+    text-decoration: none;
+}
+
+.history-row > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+a.history-row:hover {
+    background: var(--history-row-hover);
+    text-decoration: none;
+}
+
+a.history-row:focus {
+    outline: 3px solid -webkit-focus-ring-color;
+    outline-offset: -3px;
+}
+
+a.history-row[href='#'] {
+    pointer-events: none;
+}
+
+.history-header {
+    padding-top: 12px;
+    padding-bottom: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--history-secondary-color);
+}
+
+.history-date {
+    font-weight: 600;
+    color: var(--text-color-emphasized);
+}
+
+.history-duration {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+a.history-row .history-duration {
+    color: var(--history-secondary-color);
+}
+
+/* run and item status: a coloured dot and a description */
+
+.history-status:before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--history-secondary-color);
+}
+
+.history-status:empty:before {
+    display: none;
+}
+
+.history-status.succeeded:before {
+    background: var(--history-succeeded-color);
+}
+
+.history-status.problems:before {
+    background: var(--history-problems-color);
+}
+
+.history-status.failed:before {
+    background: var(--history-failed-color);
+}
+
+.history-status.running:before {
+    background: transparent;
+    border: 2px solid var(--history-secondary-color);
+}
+
+/* detail of a run */
+
+p.history-result {
+    margin-top: 14px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-color-emphasized);
+}
+
+p.history-result .history-changes {
+    margin-left: 10px;
+    font-weight: normal;
+    color: var(--history-secondary-color);
+}
+
+p.history-note {
+    margin-top: 6px;
+    color: var(--text-color-normal);
+}
+
+dl.history-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    column-gap: 16px;
+    row-gap: 3px;
+    margin-top: 14px;
+}
+
+dl.history-facts dt {
+    color: var(--history-secondary-color);
+}
+
+dl.history-facts dd {
+    color: var(--text-color-normal);
+}
+
+div.history-section {
+    margin-top: 26px;
+}
+
+div.history-section h3 {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line-color);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-color-emphasized);
+}
+
+p.history-empty {
+    padding: 9px 0;
+    color: var(--history-secondary-color);
+}
+
+div.history-item {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line-color);
+}
+
+div.history-item-line {
+    display: flex;
+    align-items: baseline;
+}
+
+.history-item-name {
+    font-weight: 600;
+    color: var(--text-color-emphasized);
+}
+
+.history-item-version {
+    margin-left: 8px;
+    color: var(--history-secondary-color);
+    font-variant-numeric: tabular-nums;
+}
+
+div.history-item-line .history-status {
+    margin-left: auto;
+    padding-left: 16px;
+    white-space: nowrap;
+}
+
+p.history-item-message {
+    margin-top: 2px;
+    color: var(--text-color-normal);
+    overflow-wrap: anywhere;
+}
+
+/* let people select and copy what a run reported */
+
+div.history-item, div.history-item *, dl.history-facts, dl.history-facts *,
+p.history-result, p.history-result *, p.history-note {
+    -webkit-user-select: text;
+    cursor: auto;
+}

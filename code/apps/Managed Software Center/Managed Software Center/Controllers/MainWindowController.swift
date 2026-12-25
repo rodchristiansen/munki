@@ -160,7 +160,7 @@ class MainWindowController: NSWindowController {
             }
         }
         // default (standard) sidebar
-        return [
+        var standardItems: [[String: Any]] = [
             ["title": "Software",
              "icon": "AllItemsTemplate",
              "page": MunkiURL.software.rawValue
@@ -178,6 +178,15 @@ class MainWindowController: NSWindowController {
              "page": MunkiURL.updates.rawValue
             ],
         ]
+        // History has nothing to show unless there are session reports
+        if historyIsAvailable(managedInstallDir: munkiPref("ManagedInstallDir") as? String ?? "") {
+            standardItems.append(
+                ["title": "History",
+                 "icon": "clock.arrow.circlepath",
+                 "page": MunkiURL.history.rawValue
+                ])
+        }
+        return standardItems
     }
     
     /// Given a set of language identifiers, return the preferred identifier based on the user's current preferred languages
@@ -678,6 +687,10 @@ class MainWindowController: NSWindowController {
                 updateCategoriesPage()
             case "myitems":
                 updateMyItemsPage()
+            case "history":
+                updateHistoryPage()
+            case "historydetail":
+                load_page(filename)
             case "updates":
                 load_page("updates.html")
             default:
@@ -1097,6 +1110,13 @@ class MainWindowController: NSWindowController {
         // Modifies the DOM to avoid ugly browser refresh
         let myitems_rows = buildMyItemsRows()
         setInnerHTML(myitems_rows, elementID: "my_items_rows")
+    }
+    
+    func updateHistoryPage() {
+        // Update the "History" page with current data.
+        // Modifies the DOM to avoid ugly browser refresh
+        let history_rows = buildHistoryRows()
+        setInnerHTML(history_rows, elementID: "history_rows")
     }
     
     func updateCategoriesPage() {

@@ -56,6 +56,7 @@
 		C0D30BEB20CA445A005E876E /* MunkiItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D30BEA20CA445A005E876E /* MunkiItems.swift */; };
 		C0E2599E210AD8CE00C3A3D9 /* Socket.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E2599D210AD8CD00C3A3D9 /* Socket.swift */; };
 		C0FBF1BD20D4945B00FAD1BE /* mschtml.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FBF1BC20D4945B00FAD1BE /* mschtml.swift */; };
+		A7C4E1F12F9B6D3400518A21 /* mschistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C4E1F02F9B6D3400518A21 /* mschistory.swift */; };
 		C0FBF1BF20D4A0BB00FAD1BE /* Template.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FBF1BE20D4A0BB00FAD1BE /* Template.swift */; };
 		C0FD710A20D485A80018A002 /* HtmlFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FD710920D485A80018A002 /* HtmlFilter.swift */; };
 		C84025F1256DA0B2001D73DC /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C84025EF256DA0B2001D73DC /* InfoPlist.strings */; };
@@ -163,6 +164,7 @@
 		C0F8E3FA21057A5F00718259 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/MainMenu.strings; sourceTree = "<group>"; };
 		C0F8E3FC21057A6300718259 /* sv */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = sv; path = sv.lproj/MainMenu.strings; sourceTree = "<group>"; };
 		C0FBF1BC20D4945B00FAD1BE /* mschtml.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mschtml.swift; sourceTree = "<group>"; };
+		A7C4E1F02F9B6D3400518A21 /* mschistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mschistory.swift; sourceTree = "<group>"; };
 		C0FBF1BE20D4A0BB00FAD1BE /* Template.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Template.swift; sourceTree = "<group>"; };
 		C0FD710920D485A80018A002 /* HtmlFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HtmlFilter.swift; sourceTree = "<group>"; };
 		C84025F0256DA0B2001D73DC /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Base; path = Base.lproj/InfoPlist.strings; sourceTree = "<group>"; };
@@ -268,6 +270,7 @@
 				C03107C220C8B65E007FE337 /* msclib.swift */,
 				C03107C420C8F220007FE337 /* msclog.swift */,
 				C0FBF1BC20D4945B00FAD1BE /* mschtml.swift */,
+				A7C4E1F02F9B6D3400518A21 /* mschistory.swift */,
 				C0D30BEA20CA445A005E876E /* MunkiItems.swift */,
 				C01603CE20CF8B6100DEF9E4 /* iconutils.swift */,
 				C0FBF1BE20D4A0BB00FAD1BE /* Template.swift */,
@@ -487,6 +490,7 @@
 				8428C7EA2E0CB59200D83D41 /* MainWindowController+Toolbar.swift in Sources */,
 				C0FD710A20D485A80018A002 /* HtmlFilter.swift in Sources */,
 				C0FBF1BD20D4945B00FAD1BE /* mschtml.swift in Sources */,
+				A7C4E1F12F9B6D3400518A21 /* mschistory.swift in Sources */,
 				C03107C320C8B65E007FE337 /* msclib.swift in Sources */,
 				C04F829F20BB713B00F9C57D /* munki.swift in Sources */,
 				8428C7E62E0CB44200D83D41 /* MainContentViewController.swift in Sources */,
