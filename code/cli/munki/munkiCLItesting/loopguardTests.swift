@@ -911,6 +911,20 @@ final class LoopGuardTests {
         #expect(g.shouldSuppress(name: "Bar", version: "1.1", catalogFingerprint: "fp1").suppress == false)
     }
 
+    @Test func runsAreCountedWithoutASessionLog() {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        // the session log gives no id when it is turned off
+        for _ in 0 ..< 3 {
+            g.setCurrentSession(id: "")
+            g.recordAttempt(name: "Foo", version: "1.1", success: true, catalogFingerprint: "fp1")
+            clock(g).now = clock(g).now.addingTimeInterval(3 * 3600)
+        }
+        #expect(g.packageState(name: "Foo")?.sessionCount == 3)
+        #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").suppress)
+    }
+
     @Test func packagesWithNothingToRememberAreDropped() throws {
         let root = makeTempRoot()
         defer { try? FileManager.default.removeItem(atPath: root) }

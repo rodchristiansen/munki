@@ -347,9 +347,13 @@ final class LoopGuard {
         setCurrentSession(id: LoopGuard.sessionId(for: startTime))
     }
 
+    /// Names the run that attempts are recorded against. The session log's
+    /// id is used when there is one; with session logs turned off (or
+    /// unable to start) it is empty, and the run is named by the time it
+    /// started, since the rules count the runs an item installed in.
     func setCurrentSession(id: String) {
         lock.lock(); defer { lock.unlock() }
-        currentSessionId = id
+        currentSessionId = id.isEmpty ? LoopGuard.sessionId(for: now()) : id
     }
 
     // MARK: Gate
