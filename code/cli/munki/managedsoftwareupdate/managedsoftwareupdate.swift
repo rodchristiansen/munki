@@ -625,8 +625,11 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
         await handleInstallTasks()
 
         display.majorStatus("Finishing...")
-        await doFinishingTasks(runtype: runtype)
+        await doFinishingTasks()
         SessionLog.shared.end(report: Report.shared.report)
+        // postflight runs once the session reports are written, so that it
+        // finds this run's reports and not the previous run's
+        await runPostflight(runtype: runtype)
         sendDockUpdateNotification()
         sendEndedNotification()
 
