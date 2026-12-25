@@ -61,6 +61,7 @@ let DEFAULT_PREFS: [String: Any] = [
     // "PackageURL": None,
     "PackageVerificationMode": "hash",
     "PerformAuthRestarts": false,
+    "PreflightFailureAction": "abort",
     // "RecoveryKeyFile": None,
     "ShowOptionalInstallsForHigherOSVersions": false,
     // "SoftwareRepoCACertificate": None,
@@ -119,6 +120,7 @@ let CONFIG_KEY_NAMES = [
     "PackageURL",
     "PackageVerificationMode",
     "PerformAuthRestarts",
+    "PreflightFailureAction",
     "RecoveryKeyFile",
     "ShowOptionalInstallsForHigherOSVersions",
     "SoftwareRepoCACertificate",
@@ -134,6 +136,33 @@ let CONFIG_KEY_NAMES = [
     "UseClientCertificateCNAsClientIdentifier",
     "UseNotificationCenterDays",
 ]
+
+/// What managedsoftwareupdate does when a preflight script exits non-zero
+enum PreflightFailureAction: String {
+    /// Stop the managedsoftwareupdate run (the default)
+    case abort
+    /// Record a warning and carry on with the run
+    case `continue`
+}
+
+/// Converts a PreflightFailureAction preference value to an action.
+/// A missing value means abort. Any value we don't recognize also means abort,
+/// and is flagged as invalid so the caller can warn about it.
+func preflightFailureAction(
+    fromPrefValue value: Any?
+) -> (action: PreflightFailureAction, isValid: Bool) {
+    guard let value else {
+        return (.abort, true)
+    }
+    guard let string = value as? String,
+          let action = PreflightFailureAction(
+              rawValue: string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+          )
+    else {
+        return (.abort, false)
+    }
+    return (action, true)
+}
 
 /// Uses CFPreferencesAppSynchronize(BUNDLE_ID) to make sure
 /// we have the latest prefs. Call this if you have modified
