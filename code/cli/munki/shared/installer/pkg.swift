@@ -159,11 +159,24 @@ class installerRunner: AsyncProcessRunner {
     }
 }
 
+/// Records that /usr/sbin/installer was stopped because it ran too long.
+/// Stopping installer does not stop installd, which might still be working
+/// on the package, so nothing else should be installed or removed in this run.
+class InstallerState {
+    static let shared = InstallerState()
+    var timedOut = false
+}
+
 /// Runs /usr/sbin/installer, parses and displays the output, and returns the process exit code
-func runInstaller(arguments: [String], environment: [String: String], pkgName: String) async -> Int {
+/// If timeout is greater than 0, installer is stopped if it runs longer than that many seconds.
+func runInstaller(arguments: [String], environment: [String: String], pkgName: String, timeout: Int = 0) async -> Int {
     let proc = installerRunner(arguments: arguments, environment: environment)
-    await proc.run()
+    await proc.run(stoppingAfter: timeout)
     let results = proc.results
+    if results.timedOut {
+        InstallerState.shared.timedOut = true
+        display.error("Stopped install of \(pkgName): it ran longer than \(timeout) seconds. No other items will be installed or removed in this run.")
+    }
     if results.exitcode != 0 {
         display.minorStatus("Install of \(pkgName) failed with return code \(results.exitcode)")
         display.error(String(repeating: "-", count: 78))
@@ -228,7 +241,12 @@ func install(_ pkgpath: String, options: PlistDict = [:]) async -> (Int, Bool) {
     let envVars = getInstallerEnvironment(options["installer_environment"] as? [String: String])
 
     // run it
-    let retcode = await runInstaller(arguments: arguments, environment: envVars, pkgName: packageName)
+    let retcode = await runInstaller(
+        arguments: arguments,
+        environment: envVars,
+        pkgName: packageName,
+        timeout: installerTimeout(for: options)
+    )
     if retcode != 0 {
         restartNeeded = false
     }
@@ -263,10 +281,14 @@ func installFromDirectory(_ directoryPath: String, options: PlistDict = [:]) asy
                 }
                 // make sure we unmount this when done
                 defer {
-                    do {
-                        try unmountdmg(mountpoint)
-                    } catch {
-                        display.error(error.localizedDescription)
+                    // if the install was stopped because it ran too long,
+                    // installd might still be reading from the disk image
+                    if !InstallerState.shared.timedOut {
+                        do {
+                            try unmountdmg(mountpoint)
+                        } catch {
+                            display.error(error.localizedDescription)
+                        }
                     }
                 }
                 // call us recursively to install a pkg at the root of this diskimage
