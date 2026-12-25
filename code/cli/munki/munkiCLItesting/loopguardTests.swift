@@ -577,6 +577,35 @@ final class LoopGuardTests {
         #expect(records[0].warningMessages == nil)
     }
 
+    @Test func heldItemKeepsItsLoopFieldsThroughAnInstallOnlyRun() throws {
+        let held = LoopSuppressedReportItem(
+            packageName: "Foo", version: "1.1",
+            reason: "Looping install detected: Foo v1.1: 3 installs within 2 hours; paused for 11h 59m",
+            cause: "Needs install because installs[0] application /Applications/Foo.app: not present [file_missing]",
+            trigger: nil, triggerSummary: nil, suppressedUntil: Date(), pendingRestart: false,
+            suppressionCycles: 0, attemptCount: 3, sessionCount: 3, clearCommand: "managedsoftwareupdate --clear-loop Foo"
+        )
+        // items.json as the last check left it, read back from disk
+        let checked = SessionLog.buildItems(from: ["LoopSuppressed": [held.plist]], session: nil)
+        let earlier = try SessionLog.decoder.decode(
+            [SessionItemRecord].self, from: SessionLog.prettyEncoder.encode(checked)
+        )
+        // a run that only installs another item carries the held one over
+        let installOnly = SessionLog.buildItems(
+            from: ["InstallResults": [["name": "Bar", "version": "2.0", "status": 0]]], session: nil
+        )
+        let merged = SessionLog.mergeItems(installOnly, into: earlier)
+        let foo = try #require(merged.first { $0.itemName == "Foo" })
+        #expect(foo.installLoopDetected == true)
+        #expect(foo.statusReasonCode == "loop_suppressed")
+        #expect(foo.actionPerformed == "loop_suppressed")
+        #expect(foo.warningMessages?.count == 2)
+        #expect(foo.currentStatus == "Warning")
+        // and when the run reports the hold itself, that record is the one kept
+        let again = SessionLog.mergeItems(checked, into: earlier)
+        #expect(again.filter { $0.itemName == "Foo" }.count == 1)
+    }
+
     @Test func itemsJSONIsUnchangedWithoutHeldItems() throws {
         let records = SessionLog.buildItems(
             from: ["ManagedInstalls": [["name": "Foo", "version_to_install": "1.1", "installed": true]]],
