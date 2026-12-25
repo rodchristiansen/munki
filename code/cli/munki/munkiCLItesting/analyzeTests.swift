@@ -44,6 +44,36 @@ struct shouldSuppressDownloadWarningTests {
     }
 }
 
+struct downloadErrorDetailTests {
+    let transientError = FetchError.connection(
+        errorCode: NSURLErrorNetworkConnectionLost, description: "The network connection was lost."
+    )
+
+    /// Nothing is added to the item unless the preference is set
+    @Test func recordsNothingByDefault() {
+        #expect(downloadErrorDetail(for: transientError, suppressTransientWarnings: false).isEmpty)
+        let httpError = FetchError.download(errorCode: 404, description: "Not Found")
+        #expect(downloadErrorDetail(for: httpError, suppressTransientWarnings: false).isEmpty)
+    }
+
+    @Test func recordsCodeAndClassificationWhenPreferenceIsSet() {
+        let transient = downloadErrorDetail(for: transientError, suppressTransientWarnings: true)
+        #expect(transient["download_error_code"] as? Int == NSURLErrorNetworkConnectionLost)
+        #expect(transient["download_error_is_transient"] as? Bool == true)
+
+        let httpError = FetchError.download(errorCode: 404, description: "Not Found")
+        let other = downloadErrorDetail(for: httpError, suppressTransientWarnings: true)
+        #expect(other["download_error_code"] as? Int == 404)
+        #expect(other["download_error_is_transient"] as? Bool == false)
+    }
+
+    /// Errors without a code have nothing to record
+    @Test func recordsNothingForErrorsWithoutACode() {
+        #expect(downloadErrorDetail(for: .verification, suppressTransientWarnings: true).isEmpty)
+        #expect(downloadErrorDetail(for: .fileSystem("oops"), suppressTransientWarnings: true).isEmpty)
+    }
+}
+
 struct assistedQuitMetadataTests {
     @Test func copiesLaunchArguments() {
         let pkginfo: PlistDict = [
