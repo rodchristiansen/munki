@@ -36,10 +36,53 @@ func createExecutableFile(
     )
 }
 
+/// A script can flag a warning without failing by printing a line to stdout
+/// that starts with this marker, followed by the text of the warning:
+///     MUNKI-WARNING: Could not migrate the old settings
+let SCRIPT_WARNING_MARKER = "MUNKI-WARNING:"
+
+/// If the line (ignoring leading and trailing whitespace) starts with
+/// SCRIPT_WARNING_MARKER, returns the text that follows the marker.
+/// Returns nil for any other line, and for a marker with no text.
+func scriptWarningText(fromLine line: String) -> String? {
+    let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+    guard trimmedLine.hasPrefix(SCRIPT_WARNING_MARKER) else {
+        return nil
+    }
+    let text = trimmedLine.dropFirst(SCRIPT_WARNING_MARKER.count)
+        .trimmingCharacters(in: .whitespaces)
+    return text.isEmpty ? nil : text
+}
+
 /// Runs a script, processes its output
 class ScriptRunner: AsyncProcessRunner {
     private var remainingOutput = ""
     private var remainingError = ""
+    /// If set, stdout lines that start with SCRIPT_WARNING_MARKER are
+    /// displayed and logged as warnings, prefixed with this label, instead
+    /// of as info lines
+    var warningLabel: String?
+    /// The text of each warning the script has flagged so far
+    private(set) var warnings = [String]()
+
+    /// If the line is a warning line, and we are handling those, raises
+    /// the warning and returns true
+    private func raisedWarning(fromLine line: String) -> Bool {
+        guard let warningLabel, let text = scriptWarningText(fromLine: line) else {
+            return false
+        }
+        warnings.append(text)
+        display.warning("\(warningLabel): \(text)")
+        return true
+    }
+
+    /// Call after the script has exited. Output that did not end with a
+    /// newline is still held as a partial line; if it is a warning line,
+    /// raise the warning.
+    func processRemainingOutput() {
+        _ = raisedWarning(fromLine: remainingOutput)
+        remainingOutput = ""
+    }
 
     func linesAndRemainderOf(_ str: String) -> ([String], String) {
         var lines = str.trailingNewlineTrimmed.split(
@@ -59,7 +102,7 @@ class ScriptRunner: AsyncProcessRunner {
         super.processOutput(str)
         let (lines, remainder) = linesAndRemainderOf(remainingOutput + str)
         remainingOutput = remainder
-        for line in lines {
+        for line in lines where !raisedWarning(fromLine: line) {
             display.info(line)
         }
     }
@@ -87,7 +130,15 @@ func runScript(_ path: String, itemName: String, scriptName: String, suppressErr
     }
 
     let proc = ScriptRunner(path)
+    if !suppressError {
+        // Scripts whose errors are suppressed are the installcheck and
+        // uninstallcheck scripts. Those run on every update check, so a
+        // warning from one would be repeated at every check; their output
+        // is left alone.
+        proc.warningLabel = "\(scriptName) for \(itemName)"
+    }
     await proc.run()
+    proc.processRemainingOutput()
     let result = proc.results
 
     if result.exitcode != 0, !suppressError {
