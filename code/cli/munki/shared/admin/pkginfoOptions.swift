@@ -361,7 +361,14 @@ struct AdditionalPkginfoOptions: ParsableArguments {
             help: "Specify whether this item should be downloaded on a low-data connection (cellular, personal hotspot, or an interface in Low Data Mode): 'always' (regardless of size), 'never', or 'auto' (follow the MaxSizeOverLowDataConnection size threshold). Defaults to 'auto' when omitted.")
     var downloadOnLowData: DownloadOnLowData? = nil
 
+    @Option(name: [.long, .customLong("installer_timeout")],
+            help: ArgumentHelp("Maximum time in seconds that the installer, or any install or uninstall script, may run for this item. 0 means no limit, even if the InstallerTimeoutSeconds preference is set on the client.", valueName: "seconds"))
+    var installerTimeout: Int? = nil
+
     mutating func validate() throws {
+        if let installerTimeout, installerTimeout < 0 {
+            throw ValidationError("'installer-timeout' must be 0 or greater.")
+        }
         // validate options with version strings actually start with a digit
         for optionItem in [minimumMunkiVersion, minimumOSVersion, maximumOSVersion] {
             if let optionItem, !"0123456789".contains(optionItem.first ?? "X") {

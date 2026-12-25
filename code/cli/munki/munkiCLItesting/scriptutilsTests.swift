@@ -151,6 +151,25 @@ struct installerTimeoutTests {
         #expect(installerTimeout(for: ["installer_timeout": 30], defaultTimeout: 600) == 30)
         #expect(installerTimeout(for: ["installer_timeout": 0], defaultTimeout: 600) == 0)
     }
+
+    /// A pkginfo edited by hand may hold the value as a real or a string
+    @Test func acceptsRealAndStringValues() {
+        #expect(installerTimeout(for: ["installer_timeout": 90.0], defaultTimeout: 600) == 90)
+        #expect(installerTimeout(for: ["installer_timeout": 90.9], defaultTimeout: 600) == 90)
+        #expect(installerTimeout(for: ["installer_timeout": "90"], defaultTimeout: 600) == 90)
+        #expect(installerTimeout(for: ["installer_timeout": " 0 "], defaultTimeout: 600) == 0)
+        #expect(installerTimeout(for: ["installer_timeout": NSNumber(value: 45)], defaultTimeout: 600) == 45)
+        #expect(installerTimeout(for: ["installer_timeout": NSNumber(value: 45.5)], defaultTimeout: 600) == 45)
+    }
+
+    /// A value that is not a number falls back to the preference
+    @Test func ignoresValuesThatAreNotNumbers() {
+        #expect(installerTimeout(for: ["installer_timeout": "soon"], defaultTimeout: 600) == 600)
+        #expect(installerTimeout(for: ["installer_timeout": ""], defaultTimeout: nil) == 0)
+        #expect(installerTimeout(for: ["installer_timeout": ["30"]], defaultTimeout: 600) == 600)
+        #expect(installerTimeout(for: ["installer_timeout": Double.infinity], defaultTimeout: 600) == 600)
+        #expect(installerTimeout(for: ["installer_timeout": Double.nan], defaultTimeout: 600) == 600)
+    }
 }
 
 struct runStoppingAfterTimeoutTests {
@@ -195,6 +214,16 @@ struct runStoppingAfterTimeoutTests {
         try await Task.sleep(nanoseconds: 500_000_000)
         // the child should no longer exist
         #expect(getpgid(childPid) == -1)
+    }
+
+    /// A process that exits when asked to is not waited on for the whole grace period
+    @Test func processThatExitsOnSIGTERMReturnsPromptly() async throws {
+        let proc = try AsyncProcessRunner(scriptFile("#!/bin/sh\nsleep 60\n"))
+        let startTime = get_uptime()
+        await proc.run(stoppingAfter: 1, terminationGrace: 60)
+        #expect(get_uptime() - startTime < 30)
+        #expect(proc.results.timedOut)
+        #expect(proc.results.exitcode == PROCESS_TIMED_OUT_EXIT_CODE)
     }
 
     @Test func runScriptReturnsTimedOutExitCode() async throws {

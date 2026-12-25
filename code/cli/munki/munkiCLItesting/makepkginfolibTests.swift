@@ -87,6 +87,43 @@ struct forceInstallAfterDateTests {
     }
 }
 
+struct installerTimeoutOptionTests {
+    private func options(other: [String]) throws -> PkginfoOptions {
+        return try PkginfoOptions(
+            override: .parse([]),
+            script: .parse([]),
+            dmg: .parse([]),
+            pkg: .parse([]),
+            force: .parse([]),
+            installs: .parse([]),
+            type: .parse([]),
+            other: .parse(other),
+            hidden: .parse([])
+        )
+    }
+
+    /// Clients read installer_timeout as a number of seconds
+    @Test func installerTimeoutIsStoredAsInteger() throws {
+        for name in ["--installer-timeout", "--installer_timeout"] {
+            let pkginfo = try makepkginfo(nil, options: options(other: [name, "1800"]))
+            #expect(pkginfo["installer_timeout"] as? Int == 1800)
+        }
+        // 0 is kept: it removes a limit set by the client's preference
+        let pkginfo = try makepkginfo(nil, options: options(other: ["--installer-timeout", "0"]))
+        #expect(pkginfo["installer_timeout"] as? Int == 0)
+    }
+
+    @Test func installerTimeoutIsOmittedByDefault() throws {
+        let pkginfo = try makepkginfo(nil, options: options(other: []))
+        #expect(pkginfo["installer_timeout"] == nil)
+    }
+
+    @Test func rejectsValuesThatAreNotSeconds() {
+        #expect(throws: (any Error).self) { try options(other: ["--installer-timeout=-5"]) }
+        #expect(throws: (any Error).self) { try options(other: ["--installer-timeout", "soon"]) }
+    }
+}
+
 struct writableDiskImageTests {
     /// Makes a disk image of the given format holding a small application, in a scratch directory.
     /// Returns the path to the image, and the scratch directory to clean up.

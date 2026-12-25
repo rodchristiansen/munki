@@ -602,7 +602,10 @@ class AsyncProcessRunner {
             while task.isRunning || kill(target, checkOnly) == 0, get_uptime() < killTime {
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
-            kill(target, SIGKILL)
+            if task.isRunning || kill(target, checkOnly) == 0 {
+                // something ignored SIGTERM
+                kill(target, SIGKILL)
+            }
             // a process in an uninterruptible wait might not exit; don't wait forever
             let giveUpTime = get_uptime() + 5.0
             while task.isRunning, get_uptime() < giveUpTime {

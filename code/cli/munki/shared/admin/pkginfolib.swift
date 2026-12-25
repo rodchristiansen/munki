@@ -796,6 +796,9 @@ func makepkginfo(_ filepath: String?,
     if let downloadOnLowData = options.other.downloadOnLowData {
         pkginfo["download_on_low_data"] = downloadOnLowData.rawValue
     }
+    if let installerTimeout = options.other.installerTimeout {
+        pkginfo["installer_timeout"] = installerTimeout
+    }
     if !options.other.updateFor.isEmpty {
         pkginfo["update_for"] = options.other.updateFor
     }

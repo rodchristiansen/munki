@@ -74,15 +74,32 @@ class ScriptRunner: AsyncProcessRunner {
     }
 }
 
+/// Returns a number of seconds from a pkginfo value: an integer, a real
+/// number (any fraction is dropped) or a string holding an integer.
+/// Returns nil for anything else.
+func timeoutSeconds(from value: Any?) -> Int? {
+    if let seconds = value as? Int {
+        return seconds
+    }
+    if let seconds = value as? Double {
+        return Int(exactly: seconds.rounded(.towardZero))
+    }
+    if let text = value as? String {
+        return Int(text.trimmingCharacters(in: .whitespaces))
+    }
+    return nil
+}
+
 /// Returns the maximum time in seconds that an installer or script run for
 /// this item may take; 0 means no limit.
 /// The pkginfo key installer_timeout overrides the InstallerTimeoutSeconds
 /// preference; an installer_timeout of 0 removes the limit for the item.
+/// An installer_timeout that is not a number is ignored.
 func installerTimeout(
     for pkginfo: PlistDict,
     defaultTimeout: Int? = intPref("InstallerTimeoutSeconds")
 ) -> Int {
-    return max(pkginfo["installer_timeout"] as? Int ?? defaultTimeout ?? 0, 0)
+    return max(timeoutSeconds(from: pkginfo["installer_timeout"]) ?? defaultTimeout ?? 0, 0)
 }
 
 /// Where a restart owed by a run that could not restart is remembered.
