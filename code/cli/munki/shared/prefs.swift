@@ -79,6 +79,7 @@ let DEFAULT_PREFS: [String: Any] = [
     "UseClientCertificate": false,
     "UseClientCertificateCNAsClientIdentifier": false,
     "UseNotificationCenterDays": 3,
+    "WriteSessionLogs": true,
 ]
 
 /// Since we don't define default values if they are None/nil
@@ -141,6 +142,7 @@ let CONFIG_KEY_NAMES = [
     "UseClientCertificate",
     "UseClientCertificateCNAsClientIdentifier",
     "UseNotificationCenterDays",
+    "WriteSessionLogs",
 ]
 
 /// Uses CFPreferencesAppSynchronize(BUNDLE_ID) to make sure
