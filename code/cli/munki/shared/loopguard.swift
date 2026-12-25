@@ -653,9 +653,11 @@ final class LoopGuard {
 
     func diagnosticInfo(name: String) -> String {
         guard let pkg = packageState(name: name) else { return "\(name): no loop history" }
+        // a fixed format: the localized short style puts a non-ASCII space
+        // before AM/PM
         let f = DateFormatter()
-        f.dateStyle = .short
-        f.timeStyle = .short
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
         var lines = ["\(pkg.packageName):"]
         lines.append("  Attempts: \(pkg.attemptCount) across \(pkg.sessionCount) sessions")
         lines.append("  Last version: \(pkg.lastVersion.isEmpty ? "(unknown)" : pkg.lastVersion)")
