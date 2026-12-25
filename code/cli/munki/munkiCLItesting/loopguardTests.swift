@@ -383,7 +383,7 @@ final class LoopGuardTests {
         #expect(t.detail.hasPrefix("a b c x x"))
         #expect(t.detail.count <= InstallTrigger.maxDetailLength + 3)
         #expect(t.detail.hasSuffix("..."))
-        #expect(t.detail.allSatisfy(\.isASCII))
+        #expect(t.detail.allSatisfy { $0.isASCII })
         #expect(InstallTrigger.from(reasonCode: "", detectionMethod: "x", detail: "  ") == nil)
     }
 
@@ -800,7 +800,7 @@ final class LoopGuardTests {
         await g.noteInstall(item: plain, name: "Bar", version: "1.1", success: true, restartNeeded: true)
         #expect(g.packageState(name: "Bar")?.suppressedUntil == nil)
         #expect(g.shouldDeferForRestart(name: "Bar", catalogFingerprint: "fp1").defer)
-        #expect(g.suppressedReport().allSatisfy(\.pendingRestart))
+        #expect(g.suppressedReport().allSatisfy { $0.pendingRestart })
     }
 
     @Test func itemFinalizedByARestartIsDeferredNotPaused() async {
@@ -1091,12 +1091,12 @@ final class LoopGuardTests {
         defer { try? FileManager.default.removeItem(atPath: root) }
         let g = makeGuard(root)
         attempts(g, count: 3)
-        #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").reason.allSatisfy(\.isASCII))
-        #expect(g.suppressionCause(name: "Foo")?.allSatisfy(\.isASCII) == true)
-        #expect(g.diagnosticInfo(name: "Foo").allSatisfy(\.isASCII))
-        #expect(g.shouldSuppress(name: "Foo", version: "1.2", catalogFingerprint: "fp2").reason.allSatisfy(\.isASCII))
+        #expect(g.shouldSuppress(name: "Foo", version: "1.1", catalogFingerprint: "fp1").reason.allSatisfy { $0.isASCII })
+        #expect(g.suppressionCause(name: "Foo")?.allSatisfy { $0.isASCII } == true)
+        #expect(g.diagnosticInfo(name: "Foo").allSatisfy { $0.isASCII })
+        #expect(g.shouldSuppress(name: "Foo", version: "1.2", catalogFingerprint: "fp2").reason.allSatisfy { $0.isASCII })
         g.recordPendingRestart(name: "Bar", version: "2.0")
-        #expect(g.shouldDeferForRestart(name: "Bar").reason.allSatisfy(\.isASCII))
+        #expect(g.shouldDeferForRestart(name: "Bar").reason.allSatisfy { $0.isASCII })
         // an expired pause that trips again reports its escalation
         attempts(g, name: "Baz", count: 3)
         clock(g).now = clock(g).now.addingTimeInterval(13 * 3600)
@@ -1104,7 +1104,7 @@ final class LoopGuardTests {
         attempts(g, name: "Baz", count: 3)
         let escalated = g.shouldSuppress(name: "Baz", version: "1.1", catalogFingerprint: "fp1")
         #expect(escalated.reason.contains("escalated"))
-        #expect(escalated.reason.allSatisfy(\.isASCII))
+        #expect(escalated.reason.allSatisfy { $0.isASCII })
     }
 
     @Test func disabledOrBootstrappingGuardRecordsNoInstalls() async {
