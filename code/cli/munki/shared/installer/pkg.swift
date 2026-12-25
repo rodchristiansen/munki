@@ -159,14 +159,6 @@ class installerRunner: AsyncProcessRunner {
     }
 }
 
-/// Records that /usr/sbin/installer was stopped because it ran too long.
-/// Stopping installer does not stop installd, which might still be working
-/// on the package, so nothing else should be installed or removed in this run.
-class InstallerState {
-    static let shared = InstallerState()
-    var timedOut = false
-}
-
 /// Runs /usr/sbin/installer, parses and displays the output, and returns the process exit code
 /// If timeout is greater than 0, installer is stopped if it runs longer than that many seconds.
 func runInstaller(arguments: [String], environment: [String: String], pkgName: String, timeout: Int = 0) async -> Int {
@@ -174,7 +166,8 @@ func runInstaller(arguments: [String], environment: [String: String], pkgName: S
     await proc.run(stoppingAfter: timeout)
     let results = proc.results
     if results.timedOut {
-        InstallerState.shared.timedOut = true
+        TimeoutState.shared.installerTimedOut = true
+        TimeoutState.shared.somethingTimedOut = true
         display.error("Stopped install of \(pkgName): it ran longer than \(timeout) seconds. No other items will be installed or removed in this run.")
     }
     if results.exitcode != 0 {
@@ -283,7 +276,7 @@ func installFromDirectory(_ directoryPath: String, options: PlistDict = [:]) asy
                 defer {
                     // if the install was stopped because it ran too long,
                     // installd might still be reading from the disk image
-                    if !InstallerState.shared.timedOut {
+                    if !TimeoutState.shared.installerTimedOut {
                         do {
                             try unmountdmg(mountpoint)
                         } catch {

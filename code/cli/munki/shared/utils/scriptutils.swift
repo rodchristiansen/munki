@@ -85,6 +85,89 @@ func installerTimeout(
     return max(pkginfo["installer_timeout"] as? Int ?? defaultTimeout ?? 0, 0)
 }
 
+/// Where a restart owed by a run that could not restart is remembered.
+/// /var/run is emptied at boot, so any restart settles it.
+let RESTART_OWED_PATH = "/var/run/com.googlecode.munki.restart_owed"
+
+/// What has run over its time limit during this run
+class TimeoutState {
+    static let shared = TimeoutState()
+    /// /usr/sbin/installer was stopped. That does not stop installd, which may
+    /// still be working on the package, so nothing else should be installed or
+    /// removed until the next run.
+    var installerTimedOut = false
+    /// an installer or an install/uninstall script was stopped
+    var somethingTimedOut = false
+}
+
+/// Returns whether this run may restart the machine now. A run in which
+/// something timed out never does, as installd or a stopped script's work may
+/// still be going on; the restart is remembered for a later run.
+func restartAllowed(needed: Bool,
+                    onlyUnattended: Bool,
+                    timedOut: Bool = TimeoutState.shared.somethingTimedOut,
+                    owedPath: String = RESTART_OWED_PATH) -> Bool
+{
+    let owed = FileManager.default.fileExists(atPath: owedPath)
+    if timedOut {
+        if needed {
+            FileManager.default.createFile(atPath: owedPath, contents: nil)
+        }
+        return false
+    }
+    // an unattended session does not restart, so leave the debt for one that can
+    if owed, !onlyUnattended {
+        try? FileManager.default.removeItem(atPath: owedPath)
+        return true
+    }
+    return needed
+}
+
+/// Items whose postinstall or postuninstall script was stopped for running too
+/// long. The package is already installed (or removed) by then, so the usual
+/// checks would not try them again without this record.
+struct ScriptRetries {
+    enum Action: String {
+        case install, removal
+    }
+
+    /// Set by tests, which cannot write to the Managed Installs directory
+    static var sharedPath: String?
+
+    static var shared: ScriptRetries {
+        ScriptRetries(path: sharedPath ?? managedInstallsDir(subpath: "ScriptTimeouts.plist"))
+    }
+
+    let path: String
+
+    private func read() -> PlistDict {
+        guard pathExists(path) else { return PlistDict() }
+        return (try? readPlist(fromFile: path)) as? PlistDict ?? PlistDict()
+    }
+
+    func isPending(_ action: Action, name: String, version: String) -> Bool {
+        let items = read()[action.rawValue] as? [String: String]
+        return items?[name] == version
+    }
+
+    /// Records or clears the retry of one item
+    func set(_ pending: Bool, _ action: Action, name: String, version: String) {
+        var record = read()
+        var items = record[action.rawValue] as? [String: String] ?? [:]
+        if pending {
+            items[name] = version
+        } else if items.removeValue(forKey: name) == nil {
+            return
+        }
+        record[action.rawValue] = items
+        do {
+            try writePlist(record, toFile: path)
+        } catch {
+            DisplayAndLog.main.warning("Could not write to \(path)")
+        }
+    }
+}
+
 /// Runs a script, Returns return code.
 /// If timeout is greater than 0, the script is stopped if it runs longer
 /// than that many seconds.
@@ -103,6 +186,7 @@ func runScript(_ path: String, itemName: String, scriptName: String, suppressErr
     await proc.run(stoppingAfter: timeout)
     let result = proc.results
     if result.timedOut {
+        TimeoutState.shared.somethingTimedOut = true
         display.error("Stopped \(scriptName) for \(itemName): it ran longer than \(timeout) seconds")
     }
 

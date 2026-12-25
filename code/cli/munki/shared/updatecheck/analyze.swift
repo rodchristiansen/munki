@@ -347,7 +347,13 @@ func processInstall(
     processedItem["developer"] = pkginfo["developer"]
     processedItem["icon_name"] = pkginfo["icon_name"]
 
-    let installedState = await installedState(pkginfo)
+    var installedState = await installedState(pkginfo)
+    if installedState == .thisVersionInstalled,
+       ScriptRetries.shared.isPending(.install, name: name, version: version)
+    {
+        display.info("\(name) \(version) is installed, but its postinstall script did not finish in time. Installing it again.")
+        installedState = .thisVersionNotInstalled
+    }
     if installedState == .thisVersionNotInstalled {
         if !dependenciesMet {
             if someDepDeferredForLowData, !someDepFailedOtherwise {
@@ -1094,6 +1100,24 @@ func processRemoval(
     }
 
     if !installEvidence {
+        // removed, but the postuninstall script did not finish: run that again
+        if let pkginfo = pkginfos.first(where: {
+            ScriptRetries.shared.isPending(.removal, name: $0["name"] as? String ?? "",
+                                           version: $0["version"] as? String ?? "")
+        }), let script = pkginfo["postuninstall_script"] as? String {
+            var processedItem = PlistDict()
+            processedItem["name"] = pkginfo["name"]
+            processedItem["display_name"] = pkginfo["display_name"]
+            processedItem["installed"] = true
+            processedItem["uninstall_method"] = "uninstall_script"
+            processedItem["uninstall_script"] = script
+            processedItem["script_retry_version"] = pkginfo["version"]
+            for key in ["installer_timeout", "unattended_uninstall", "RestartAction", "blocking_applications"] {
+                processedItem[key] = pkginfo[key]
+            }
+            appendToProcessedRemovals(processedItem)
+            return true
+        }
         display.detail("\(manifestItemNameWithVersion) doesn\'t appear to be installed.")
         var processedItem = PlistDict()
         processedItem["name"] = manifestItemName
@@ -1204,6 +1228,7 @@ func processRemoval(
     processedItem["name"] = uninstallItemName
     processedItem["display_name"] = uninstallItem["display_name"]
     processedItem["description"] = "Will be removed."
+    processedItem["script_retry_version"] = uninstallItem["version"]
 
     // we will ignore the unattended_uninstall key if the item needs a restart
     // or logout...

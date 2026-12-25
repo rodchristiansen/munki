@@ -160,7 +160,7 @@ func handleApplePackageInstall(pkginfo: PlistDict, itemPath: String, isUninstall
         defer {
             // if the install was stopped because it ran too long,
             // installd might still be reading from the disk image
-            if !InstallerState.shared.timedOut {
+            if !TimeoutState.shared.installerTimedOut {
                 do {
                     try unmountdmg(mountpoint)
                 } catch {
@@ -270,12 +270,23 @@ func installItem(_ item: PlistDict) async -> (Int, Bool) {
         let scriptexit = await runEmbeddedScript(
             name: "postinstall_script", pkginfo: item, timeout: installerTimeout(for: item)
         )
-        if scriptexit != 0 {
+        if scriptexit == PROCESS_TIMED_OUT_EXIT_CODE {
+            // the script may have left its work half done: fail the item
+            retcode = scriptexit
+            ScriptRetries.shared.set(true, .install, name: itemName,
+                                     version: item["version_to_install"] as? String ?? "")
+        } else if scriptexit != 0 {
             // we won't consider postinstall script failures as fatal
             // since the item has been installed via package/disk image
             // but admin should be notified
             display.warning("Postinstall script for \(itemName) returned \(scriptexit)")
         }
+    }
+    if retcode == 0 {
+        ScriptRetries.shared.set(false, .install, name: itemName,
+                                 version: item["version_to_install"] as? String ?? "")
+    } else if retcode == PROCESS_TIMED_OUT_EXIT_CODE {
+        needToRestart = false
     }
     return (retcode, needToRestart)
 }
@@ -304,7 +315,7 @@ func installWithInstallInfo(
         if stopRequested() {
             return (restartFlag, skippedInstalls)
         }
-        if InstallerState.shared.timedOut {
+        if TimeoutState.shared.installerTimedOut {
             // an earlier install was stopped because it ran too long.
             // Skip this item so it's attempted again in a later run
             skippedInstalls.append(item)
@@ -587,12 +598,22 @@ func uninstallItem(_ item: PlistDict) async -> (Int, Bool) {
         let result = await runEmbeddedScript(
             name: "postuninstall_script", pkginfo: item, timeout: installerTimeout(for: item)
         )
-        if result != 0 {
+        if result == PROCESS_TIMED_OUT_EXIT_CODE {
+            retcode = result
+            ScriptRetries.shared.set(true, .removal, name: itemName,
+                                     version: item["script_retry_version"] as? String ?? "")
+        } else if result != 0 {
             // we won't consider postuninstall script failures as fatal
             // since the item has been uninstalled
             // but admin should be notified
             display.warning("Postuninstall script for \(itemName) returned \(result)")
         }
+    }
+    if retcode == 0 {
+        ScriptRetries.shared.set(false, .removal, name: itemName,
+                                 version: item["script_retry_version"] as? String ?? "")
+    } else if retcode == PROCESS_TIMED_OUT_EXIT_CODE {
+        needToRestart = false
     }
     return (retcode, needToRestart)
 }
@@ -663,7 +684,7 @@ func processRemovals(
         if stopRequested() {
             return (restartFlag, skippedRemovals)
         }
-        if InstallerState.shared.timedOut {
+        if TimeoutState.shared.installerTimedOut {
             // an earlier install was stopped because it ran too long.
             // Skip this item so it's attempted again in a later run
             skippedRemovals.append(item)
@@ -885,7 +906,9 @@ func doInstallsAndRemovals(
     }
     Report.shared.save()
 
-    if removalsNeedRestart || installsNeedRestart {
+    if restartAllowed(needed: removalsNeedRestart || installsNeedRestart,
+                      onlyUnattended: onlyUnattended)
+    {
         return .restart
     }
     return .none

@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		38CFC0737B66CE5A56789CF3 /* UNIXProcessInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06C21392C88CA1F0023E9D9 /* UNIXProcessInfo.swift */; };
+		E7595B2AABA06C336074E631 /* processes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9C29F2C6175A10019A067 /* processes.swift */; };
+		0EB825CBEBED03E458628ADF /* BlockingApplications.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0684E3C2DC19C7A0091E774 /* BlockingApplications.swift */; };
+		FB5671B188518F65F7E3137C /* installer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9C29C2C6151350019A067 /* installer.swift */; };
+		CC8CAE4807DE8B4D61EB5EF3 /* pkg.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D9C2932C5F08CA0019A067 /* pkg.swift */; };
+		41801F2D9E27A0DE9A691743 /* installerTimeoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A74595FA1C750F6C50E0FC6 /* installerTimeoutTests.swift */; };
 		C0A9B0012FE000010000A181 /* catalognames.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A171 /* catalognames.swift */; };
 		C0A9B0012FE000010000A182 /* catalognames.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A171 /* catalognames.swift */; };
 		C0A9B0012FE000010000A183 /* catalognames.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A171 /* catalognames.swift */; };
@@ -796,6 +802,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7A74595FA1C750F6C50E0FC6 /* installerTimeoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = installerTimeoutTests.swift; sourceTree = "<group>"; };
 		C0A9B0012FE000010000A171 /* catalognames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = catalognames.swift; sourceTree = "<group>"; };
 		C0A9B0012FE000010000A161 /* repocleanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = repocleanTests.swift; sourceTree = "<group>"; };
 		C0A9B0012FE000010000A151 /* repocleanlib.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = repocleanlib.swift; sourceTree = "<group>"; };
@@ -1527,6 +1534,8 @@
 				C0AD96242F3E58D80029A293 /* pkgutilsTests.swift */,
 				C0AD96252F3E58D80029A293 /* plistutilsTests.swift */,
 				C0AD96262F3E58D80029A293 /* scriptutilsTests.swift */,
+				7A74595FA1C750F6C50E0FC6 /* installerTimeoutTests.swift */,
+				7A74595FA1C750F6C50E0FC6 /* installerTimeoutTests.swift */,
 				C0AD96272F3E58D80029A293 /* TestingResources.swift */,
 				C0AD96282F3E58D80029A293 /* urlsTests.swift */,
 				C0AD96292F3E58D80029A293 /* versionutilsTests.swift */,
@@ -2334,6 +2343,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				38CFC0737B66CE5A56789CF3 /* UNIXProcessInfo.swift in Sources */,
+				E7595B2AABA06C336074E631 /* processes.swift in Sources */,
+				0EB825CBEBED03E458628ADF /* BlockingApplications.swift in Sources */,
+				FB5671B188518F65F7E3137C /* installer.swift in Sources */,
+				CC8CAE4807DE8B4D61EB5EF3 /* pkg.swift in Sources */,
+				41801F2D9E27A0DE9A691743 /* installerTimeoutTests.swift in Sources */,
 				C0A9B0012FE000010000A183 /* catalognames.swift in Sources */,
 				C0AD97002F61A0000029A293 /* BlockingApplicationMetadata.swift in Sources */,
 				C0684E9B2DC7E5700091E774 /* manifests.swift in Sources */,
