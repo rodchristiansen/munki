@@ -733,6 +733,13 @@ class Receipts {
         }
         return receipts
     }
+
+    /// Forgets the cached receipts so the next get() re-reads them. Needed
+    /// when this process has just installed a package and wants to evaluate
+    /// installation state again in the same run.
+    func invalidate() {
+        receipts = [String: String]()
+    }
 }
 
 /// Uses the singleton Receipts since getting the info is expensive

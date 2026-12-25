@@ -162,6 +162,38 @@ struct makecatalogsTests {
     }
 }
 
+struct makecatalogsLoopFingerprintTests {
+    private func catalogItem(_ repo: ScratchRepo) async throws -> PlistDict? {
+        var maker = try await CatalogsMaker(repo: repo, options: MakeCatalogOptions(skipPkgCheck: true))
+        await maker.makecatalogs()
+        let data = try await repo.get("catalogs/production")
+        return try (readPlist(fromData: data) as? [PlistDict])?.first
+    }
+
+    @Test func everyCatalogItemIsStampedWithItsFingerprint() async throws {
+        let repo = try ScratchRepo()
+        try repo.addPkginfo("Foo", catalogs: ["production"])
+        let item = try await catalogItem(repo)
+        let stamp = try #require(item?["loop_fingerprint"] as? String)
+        #expect(stamp.count == 16)
+        // the stamp is what a client computes for the unstamped pkginfo
+        let pkginfoData = try await repo.get("pkgsinfo/Foo.plist")
+        let pkginfo = try #require(try readPlist(fromData: pkginfoData) as? PlistDict)
+        #expect(pkginfo["loop_fingerprint"] == nil)
+        #expect(stamp == LoopGuard.canonicalFingerprint(for: pkginfo))
+
+        // an unchanged pkginfo keeps its stamp; a changed one gets a new one
+        let unchanged = try await catalogItem(repo)
+        #expect(unchanged?["loop_fingerprint"] as? String == stamp)
+        var changed = pkginfo
+        changed["installcheck_script"] = "#!/bin/sh\nexit 1\n"
+        try plistToData(changed).write(to: URL(fileURLWithPath: repo.root + "/pkgsinfo/Foo.plist"))
+        let restamped = try await catalogItem(repo)
+        #expect(restamped?["loop_fingerprint"] as? String != stamp)
+        #expect(restamped?["loop_fingerprint"] as? String == LoopGuard.canonicalFingerprint(for: changed))
+    }
+}
+
 struct makecatalogsEmptyListingTests {
     @Test func noPkgsinfoWithExistingCatalogsChangesNothing() async throws {
         let repo = try ScratchRepo()
