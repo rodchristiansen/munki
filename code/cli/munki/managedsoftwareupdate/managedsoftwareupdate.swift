@@ -84,8 +84,8 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
             printLoopStatus()
             throw ExitCode(0)
         }
-        if !configOptions.clearLoop.isEmpty {
-            clearLoopSuppression(configOptions.clearLoop)
+        if let target = configOptions.clearLoop {
+            try clearLoopSuppression(target)
             throw ExitCode(0)
         }
     }
@@ -111,8 +111,23 @@ struct ManagedSoftwareUpdate: AsyncParsableCommand {
     }
 
     /// Clears the install-loop pause for one item, or for every item
-    private func clearLoopSuppression(_ target: String) {
+    private func clearLoopSuppression(_ target: String) throws {
+        if target.trimmingCharacters(in: .whitespaces).isEmpty {
+            printStderr("--clear-loop needs an item name, or 'all'.")
+            throw ExitCode(-1)
+        }
+        // A running managedsoftwareupdate holds the guard's state in memory
+        // and writes it back, which would undo the clear.
+        if anotherManagedsoftwareupdateInstanceRunning() != nil {
+            printStderr("Another instance of managedsoftwareupdate is running. Try again when it has finished.")
+            throw ExitCode(-1)
+        }
         let loopGuard = LoopGuard.shared
+        if loopGuard.disabled, !pathExists(loopGuard.statePath) {
+            // never enabled here: there is nothing to clear and nothing to write
+            print("The install-loop guard is not enabled (LoopGuardEnabled preference).")
+            return
+        }
         if target.lowercased() == "all" {
             let count = loopGuard.clearAll()
             print("Cleared the install-loop pause for \(count) item(s).")
