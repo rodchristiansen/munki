@@ -159,9 +159,12 @@ class installerRunner: AsyncProcessRunner {
     }
 }
 
-/// Runs /usr/sbin/installer, parses and displays the output, and returns the process exit code
-func runInstaller(arguments: [String], environment: [String: String], pkgName: String, timeout: Int = 0) async -> Int {
-    let proc = installerRunner(arguments: arguments, environment: environment)
+/// Runs /usr/sbin/installer, parses and displays the output, and returns the process exit code.
+/// `tool` is there so tests can run something else in its place.
+func runInstaller(arguments: [String], environment: [String: String], pkgName: String, timeout: Int = 0,
+                  tool: String = "/usr/sbin/installer") async -> Int
+{
+    let proc = installerRunner(tool, arguments: arguments, environment: environment)
     await proc.run(limit: timeout)
     let results = proc.results
     if results.timedOut {

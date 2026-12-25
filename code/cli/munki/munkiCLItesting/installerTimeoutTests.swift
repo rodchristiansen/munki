@@ -107,4 +107,83 @@ struct timedOutItemTests {
         #expect(!restart)
         #expect(ScriptRetries.shared.isPending(.removal, name: "Slow", version: "1.0"))
     }
+
+    private func fakeInstaller(_ body: String) throws -> String {
+        let path = try scratchPath()
+        try "#!/bin/sh\n\(body)\n".write(toFile: path, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        return path
+    }
+
+    @Test func aHungInstallerIsStoppedAndNothingElseIsInstalled() async throws {
+        defer {
+            TimeoutState.shared.installerTimedOut = false
+            TimeoutState.shared.somethingTimedOut = false
+        }
+        let tool = try fakeInstaller("sleep 30")
+        let started = Date()
+        let retcode = await runInstaller(arguments: [], environment: [:], pkgName: "Hung.pkg", timeout: 1, tool: tool)
+        #expect(retcode == PROCESS_TIMED_OUT_EXIT_CODE)
+        #expect(Date().timeIntervalSince(started) < 20)
+        #expect(TimeoutState.shared.installerTimedOut)
+        #expect(TimeoutState.shared.somethingTimedOut)
+
+        let next: PlistDict = ["name": "Next", "version_to_install": "1.0", "installer_type": "nopkg"]
+        let (restart, skipped) = await installWithInstallInfo(installList: [next])
+        #expect(!restart)
+        #expect(skipped.first?["name"] as? String == "Next")
+    }
+
+    @Test func anInstallerThatFinishesInTimeKeepsItsExitCode() async throws {
+        let tool = try fakeInstaller("exit 3")
+        let retcode = await runInstaller(arguments: [], environment: [:], pkgName: "Quick.pkg", timeout: 20, tool: tool)
+        #expect(retcode == 3)
+    }
+
+    /// An item that reads as installed, in a catalog of its own
+    private func addCatalog(_ name: String, _ changes: PlistDict) {
+        let pkginfo: PlistDict = [
+            "name": name, "version": "1.0", "installer_type": "nopkg",
+            "installcheck_script": "#!/bin/sh\nexit 1\n",
+        ]
+        Catalogs.shared.set("timeout-\(name)", to: makeCatalogDB([pkginfo.merging(changes) { _, new in new }]))
+    }
+
+    @Test func theNextCheckInstallsAgainAfterAStoppedPostinstallScript() async throws {
+        addCatalog("RetryInstall", ["postinstall_script": "#!/bin/sh\nexit 0\n"])
+        var installInfo = PlistDict()
+        #expect(await processInstall("RetryInstall", catalogList: ["timeout-RetryInstall"], installInfo: &installInfo))
+        #expect((installInfo["managed_installs"] as? [PlistDict])?.first?["installed"] as? Bool == true)
+
+        ScriptRetries.shared.set(true, .install, name: "RetryInstall", version: "1.0")
+        installInfo = PlistDict()
+        #expect(await processInstall("RetryInstall", catalogList: ["timeout-RetryInstall"], installInfo: &installInfo))
+        let item = try #require((installInfo["managed_installs"] as? [PlistDict])?.first)
+        #expect(item["installed"] as? Bool == false)
+        #expect(item["version_to_install"] as? String == "1.0")
+    }
+
+    @Test func theNextCheckRunsAStoppedPostuninstallScriptAgain() async throws {
+        // for a removal, exit 1 from installcheck_script would mean installed
+        addCatalog("RetryRemoval", [
+            "installcheck_script": "#!/bin/sh\nexit 0\n",
+            "uninstallable": true, "uninstall_method": "uninstall_script",
+            "uninstall_script": "#!/bin/sh\nexit 0\n",
+            "postuninstall_script": "#!/bin/sh\nexit 0\n",
+            "installer_timeout": 60,
+        ])
+        var installInfo = PlistDict()
+        #expect(await processRemoval("RetryRemoval", catalogList: ["timeout-RetryRemoval"], installInfo: &installInfo))
+        #expect((installInfo["removals"] as? [PlistDict])?.first?["installed"] as? Bool == false)
+
+        ScriptRetries.shared.set(true, .removal, name: "RetryRemoval", version: "1.0")
+        installInfo = PlistDict()
+        #expect(await processRemoval("RetryRemoval", catalogList: ["timeout-RetryRemoval"], installInfo: &installInfo))
+        let item = try #require((installInfo["removals"] as? [PlistDict])?.first)
+        #expect(item["installed"] as? Bool == true)
+        #expect(item["uninstall_method"] as? String == "uninstall_script")
+        #expect(item["uninstall_script"] as? String == "#!/bin/sh\nexit 0\n")
+        #expect(item["script_retry_version"] as? String == "1.0")
+        #expect(item["installer_timeout"] as? Int == 60)
+    }
 }
