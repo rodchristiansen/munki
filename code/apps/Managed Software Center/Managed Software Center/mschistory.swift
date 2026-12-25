@@ -345,8 +345,13 @@ func historyItemResults(from events: [HistoryEvent]) -> [HistoryItemResult] {
         }
         var detail = ""
         if event.status == "failed" {
-            // the message already says how it failed; the error only repeats it
-            detail = event.message.isEmpty ? event.error : event.message
+            detail = event.message
+            // add the error unless the message already says as much
+            // ("FAILED with return code: 1" and "return code 1")
+            let said = detail.replacingOccurrences(of: ":", with: "")
+            if !event.error.isEmpty, !said.contains(event.error.replacingOccurrences(of: ":", with: "")) {
+                detail += detail.isEmpty ? event.error : " (\(event.error))"
+            }
         }
         let result = HistoryItemResult(
             name: event.packageName, version: event.packageVersion,
