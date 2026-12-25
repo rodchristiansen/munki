@@ -63,7 +63,7 @@ struct MunkiImportOptions: ParsableArguments {
         return UserDefaults.standard.bool(forKey: "yaml")
     }
 
-    @Flag(name: [.long, .customLong("rebuild-catalogs")],
+    @Flag(name: [.long, .customLong("rebuild_catalogs")],
           help: "Rebuild the catalogs after importing the item. If interactive and this flag is not specified, you will be prompted.")
     var rebuildCatalogs = false
 

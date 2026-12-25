@@ -782,13 +782,24 @@ func readMixedFormatFile(fromFile filepath: String, preferYaml: Bool = false) th
 
 /// Attempt to read data that could be either plist or YAML format
 /// Uses dual-parsing approach: tries preferred format first, falls back to other format
+/// YAML is accepted only when it holds a dictionary or an array: nearly any
+/// text is a valid YAML string, so anything else is treated as unreadable.
 func readData(_ data: Data, preferYaml: Bool = false, filepath: String? = nil) throws -> Any? {
     let fileDescription = filepath ?? "data"
-    
+
+    /// Reads the data as YAML holding a dictionary or an array
+    func readYamlCollection() throws -> Any? {
+        let yaml = try readYaml(fromData: data)
+        guard yaml is [String: Any] || yaml is [Any] else {
+            throw YamlError.readError(description: "YAML is not a dictionary or an array")
+        }
+        return yaml
+    }
+
     if preferYaml {
         // Try YAML first, fallback to plist
         do {
-            return try readYaml(fromData: data)
+            return try readYamlCollection()
         } catch {
             // YAML failed, try plist
             do {
@@ -804,7 +815,7 @@ func readData(_ data: Data, preferYaml: Bool = false, filepath: String? = nil) t
         } catch {
             // Plist failed, try YAML
             do {
-                return try readYaml(fromData: data)
+                return try readYamlCollection()
             } catch let yamlError {
                 throw YamlError.readError(description: "Failed to parse \(fileDescription) as plist or YAML. Plist error: \(error). YAML error: \(yamlError)")
             }

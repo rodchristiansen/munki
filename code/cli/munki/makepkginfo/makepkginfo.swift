@@ -153,14 +153,14 @@ struct Create: ParsableCommand {
             print(plistStr)
         } catch let PlistError.writeError(description) {
             printStderr("ERROR: \(description)")
-            throw ExitCode(-1)
+            throw ExitCode.failure
         } catch let error as MunkiError {
             printStderr("ERROR: \(error.description)")
-            throw ExitCode(-1)
+            throw ExitCode.failure
         } catch {
             printStderr("Unexpected error: \(type(of: error))")
             printStderr(error)
-            throw ExitCode(-1)
+            throw ExitCode.failure
         }
     }
 }

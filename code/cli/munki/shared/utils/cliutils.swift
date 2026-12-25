@@ -20,15 +20,36 @@
 // TODO: there is too much repetition in this module; consolidate
 // and/or eliminate some of this
 
-import Darwin
 import Foundation
+#if canImport(Darwin)
+    import Darwin
 
-/// Get system uptime in seconds. Uptime is paused while the device is sleeping.
-func get_uptime() -> Double {
-    let uptime = clock_gettime_nsec_np(CLOCK_UPTIME_RAW_APPROX)
-    let seconds = Double(uptime) / Double(NSEC_PER_SEC)
-    return seconds
-}
+    /// Get system uptime in seconds. Uptime is paused while the device is sleeping.
+    func get_uptime() -> Double {
+        let uptime = clock_gettime_nsec_np(CLOCK_UPTIME_RAW_APPROX)
+        return Double(uptime) / Double(NSEC_PER_SEC)
+    }
+
+#elseif canImport(Glibc)
+    import Glibc
+
+    /// Get system uptime in seconds using CLOCK_MONOTONIC.
+    func get_uptime() -> Double {
+        var ts = timespec()
+        clock_gettime(CLOCK_MONOTONIC, &ts)
+        return Double(ts.tv_sec) + Double(ts.tv_nsec) / 1_000_000_000.0
+    }
+
+#elseif canImport(Musl)
+    import Musl
+
+    /// Get system uptime in seconds using CLOCK_MONOTONIC.
+    func get_uptime() -> Double {
+        var ts = timespec()
+        clock_gettime(CLOCK_MONOTONIC, &ts)
+        return Double(ts.tv_sec) + Double(ts.tv_nsec) / 1_000_000_000.0
+    }
+#endif
 
 /// Exit code reported for a process stopped by run(limit:)
 let PROCESS_TIMED_OUT_EXIT_CODE = -98
@@ -39,6 +60,10 @@ struct CLIResults {
     var error: String = "" // process stderr
     var timedOut: Bool = false
     var failureDetail: String = "" // error text from this code
+    /// false if we stopped waiting before both stdout and stderr reached end-of-file, which
+    /// can happen if the process left something running that still holds the pipes open.
+    /// Whatever was written after that point is missing from `output` and `error`.
+    var outputComplete: Bool = true
 }
 
 /// A class to run processes synchronously
@@ -96,10 +121,8 @@ class ProcessRunner {
         }
         let inputPipe = Pipe()
         inputPipe.fileHandleForWriting.writeabilityHandler = { fh in
-            if !stdIn.isEmpty {
-                if let data = stdIn.data(using: .utf8) {
-                    fh.write(data)
-                }
+            if !stdIn.isEmpty, let data = stdIn.data(using: .utf8) {
+                fh.write(data)
             }
             try? fh.close()
             fh.writeabilityHandler = nil
@@ -144,6 +167,7 @@ class ProcessRunner {
         {
             // wait no more than 1 second for stdout and stderr to close
             if get_uptime() >= timestamp + Double(1.0) {
+                results.outputComplete = false
                 break
             }
             // loop until stdout and stderr pipes close
@@ -154,10 +178,10 @@ class ProcessRunner {
         // delegate?.processUpdated()
     }
 
-    // making this a separate method so the non-timeout calls
-    // don't need to worry about catching exceptions
-    // NOTE: the timeout here is _not_ an idle timeout;
-    // it's the maximum time the process can run
+    /// making this a separate method so the non-timeout calls
+    /// don't need to worry about catching exceptions
+    /// NOTE: the timeout here is _not_ an idle timeout;
+    /// it's the maximum time the process can run
     func run(timeout: Int = -1) throws {
         var deadline: Double?
         if !task.isRunning {
@@ -179,14 +203,12 @@ class ProcessRunner {
         // task.waitUntilExit()
         while task.isRunning {
             // loop until process exits
-            if let deadline {
-                if get_uptime() >= deadline {
-                    results.failureDetail.append("ERROR: \(task.executableURL?.path ?? "") timed out after \(timeout) seconds")
-                    task.terminate()
-                    results.exitcode = Int.max // maybe we should define a specific code
-                    results.timedOut = true
-                    throw ProcessError.timeout
-                }
+            if let deadline, get_uptime() >= deadline {
+                results.failureDetail.append("ERROR: \(task.executableURL?.path ?? "") timed out after \(timeout) seconds")
+                task.terminate()
+                results.exitcode = Int.max // maybe we should define a specific code
+                results.timedOut = true
+                throw ProcessError.timeout
             }
             usleep(10000)
         }
@@ -197,6 +219,7 @@ class ProcessRunner {
         {
             // wait no more than 1 second for stdout and stderr to close
             if get_uptime() >= timestamp + Double(1.0) {
+                results.outputComplete = false
                 break
             }
             // loop until stdout and stderr pipes close
@@ -302,6 +325,7 @@ func runCLI(_ tool: String,
     {
         // wait no more than 1 second for stdout and stderr to close
         if get_uptime() >= timestamp + Double(1.0) {
+            results.outputComplete = false
             break
         }
         // loop until stdout and stderr pipes close
@@ -421,10 +445,8 @@ class AsyncProcessRunner {
         }
         let inputPipe = Pipe()
         inputPipe.fileHandleForWriting.writeabilityHandler = { fh in
-            if !stdIn.isEmpty {
-                if let data = stdIn.data(using: .utf8) {
-                    fh.write(data)
-                }
+            if !stdIn.isEmpty, let data = stdIn.data(using: .utf8) {
+                fh.write(data)
             }
             fh.closeFile()
             fh.writeabilityHandler = nil
@@ -473,6 +495,7 @@ class AsyncProcessRunner {
         {
             // wait no more than 1 second for stdout and stderr to close
             if get_uptime() >= timestamp + Double(1.0) {
+                results.outputComplete = false
                 break
             }
             // loop until stdout and stderr pipes close
@@ -485,10 +508,10 @@ class AsyncProcessRunner {
         delegate?.processUpdated()
     }
 
-    // making this a separate method so the non-timeout calls
-    // don't need to worry about catching exceptions
-    // NOTE: the timeout here is _not_ an idle timeout;
-    // it's the maximum time the process can run
+    /// making this a separate method so the non-timeout calls
+    /// don't need to worry about catching exceptions
+    /// NOTE: the timeout here is _not_ an idle timeout;
+    /// it's the maximum time the process can run
     func run(timeout: Int = -1) async throws {
         var deadline: Double?
         if !task.isRunning {
@@ -512,14 +535,12 @@ class AsyncProcessRunner {
         // task.waitUntilExit()
         while task.isRunning {
             // loop until process exits
-            if let deadline {
-                if get_uptime() >= deadline {
-                    results.failureDetail.append("ERROR: \(task.executableURL?.path ?? "") timed out after \(timeout) seconds")
-                    task.terminate()
-                    results.exitcode = Int.max // maybe we should define a specific code
-                    results.timedOut = true
-                    throw ProcessError.timeout
-                }
+            if let deadline, get_uptime() >= deadline {
+                results.failureDetail.append("ERROR: \(task.executableURL?.path ?? "") timed out after \(timeout) seconds")
+                task.terminate()
+                results.exitcode = Int.max // maybe we should define a specific code
+                results.timedOut = true
+                throw ProcessError.timeout
             }
             await Task.yield()
         }
@@ -530,6 +551,7 @@ class AsyncProcessRunner {
         {
             // wait no more than 1 second for stdout and stderr to close
             if get_uptime() >= timestamp + Double(1.0) {
+                results.outputComplete = false
                 break
             }
             // loop until stdout and stderr pipes close

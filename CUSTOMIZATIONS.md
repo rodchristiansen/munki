@@ -310,7 +310,10 @@ Fork-only CLI sources that must stay in the project:
 | `makepkginfo/MPIconvert.swift` | `makepkginfo` | `convert` subcommand (YAML ⇄ plist) |
 
 `yaml_to_plist/yaml_to_plist.swift` is intentionally absent from the Xcode
-project — it builds via `Package.swift`, not a target here.
+project and no target builds it. Upstream's `code/cli/munki/Package.swift`
+(added in Munki 7.5) builds only `makecatalogs` for Linux, from a fixed list of
+sources that leaves out the fork's YAML and loop guard code, so that build does
+not work in this fork as it stands.
 
 **Build every scheme before releasing, not a sample.** The release workflow builds
 all of them; building only `managedsoftwareupdate`, `munkiimport` and

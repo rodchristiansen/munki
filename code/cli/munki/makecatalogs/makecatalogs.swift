@@ -47,6 +47,10 @@ struct MakeCatalogs: AsyncParsableCommand {
     @Flag(help: "Write catalogs in XML plist format under the bare catalog name. This is the default when --yaml is not given; with --yaml, both are written.")
     var xml = false
 
+    @Flag(name: .customLong("check-hashes"),
+          help: "Check installer item hashes against the actual hashes of installers specified in installer item locations.")
+    var checkHashes = false
+
     @Option(name: [.customLong("repo-url"), .customLong("repo_url")],
             help: "Optional repo URL that takes precedence over the default repo_url specified via preferences.")
     var repoURL = ""
@@ -82,9 +86,7 @@ struct MakeCatalogs: AsyncParsableCommand {
         }
         if !repo_path.isEmpty {
             // convert path to file URL
-            if let repo_url_string = NSURL(fileURLWithPath: repo_path).absoluteString {
-                actual_repo_url = repo_url_string
-            }
+            actual_repo_url = URL(fileURLWithPath: repo_path).absoluteString
         } else if !repoURL.isEmpty {
             actual_repo_url = repoURL
         } else if let pref_repo_url = adminPref("repo_url") as? String {
@@ -106,6 +108,7 @@ struct MakeCatalogs: AsyncParsableCommand {
             skipPkgCheck: skipPkgCheck,
             force: force,
             verbose: !silent,
+            checkHashes: checkHashes,
             yamlOutput: shouldUseYaml,
             xmlOutput: xml || !shouldUseYaml
         )
@@ -129,14 +132,8 @@ struct MakeCatalogs: AsyncParsableCommand {
             printStderr("Repo error: \(error.description)")
             throw ExitCode.failure
         } catch let error as MakeCatalogsError {
-            switch error {
-            case let .CatalogWriteError(description):
-                printStderr("Catalog write error: \(description)")
-                throw ExitCode.failure
-            case let .PkginfoAccessError(description):
-                printStderr("Pkginfo read error: \(description)")
-                throw ExitCode.failure
-            }
+            printStderr("Repo error: \(error.localizedDescription)")
+            throw ExitCode.failure
         } catch {
             if error is ExitCode {
                 throw error

@@ -43,12 +43,11 @@ func deserialize(_ data: Data?) throws -> Any? {
             // when bridging between Objective-C NSDictionary/NSArray and Swift types.
             // The mutableContainers option can cause ARC reference counting issues
             // when Swift code accesses values from the returned dictionaries.
-            let dataObject = try PropertyListSerialization.propertyList(
+            return try PropertyListSerialization.propertyList(
                 from: data!,
                 options: [],
                 format: nil
             )
-            return dataObject
         } catch {
             throw PlistError.readError(description: "\(error)")
         }
@@ -65,49 +64,63 @@ func readPlist(fromFile filepath: String) throws -> Any? {
     return try deserialize(NSData(contentsOfFile: filepath) as Data?)
 }
 
+/// True if data starts the way an XML or binary plist does. Data like that is
+/// never YAML: if it can't be read as a plist it is a damaged or incomplete
+/// plist, and has to be reported as one.
+private func looksLikePlist(_ data: Data) -> Bool {
+    if data.starts(with: Data("bplist".utf8)) {
+        return true
+    }
+    let start = String(decoding: data.prefix(256), as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return ["<?xml", "<!DOCTYPE", "<plist"].contains { start.hasPrefix($0) }
+}
+
+/// Reads data as a plist, or failing that as YAML.
+/// YAML is used only for data that doesn't look like a plist and that holds a
+/// dictionary or an array. Nearly any text is a valid YAML string, so without
+/// those limits text that isn't a plist at all, and a plist that hasn't
+/// finished arriving, would both be read without error.
+private func readPlistOrYaml(_ data: Data?) throws -> Any? {
+    do {
+        return try deserialize(data)
+    } catch let plistError {
+        guard let data, !looksLikePlist(data) else {
+            throw plistError
+        }
+        let yaml: Any?
+        do {
+            yaml = try readYaml(fromData: data)
+        } catch {
+            throw PlistError.readError(description: "Failed to parse as plist or yaml: \(error)")
+        }
+        guard yaml is [String: Any] || yaml is [Any] else {
+            throw plistError
+        }
+        return yaml
+    }
+}
+
 /// Attempt to read a PropertyList from data
 /// Tries plist first, then yaml if that fails
 func readPlist(fromData data: Data) throws -> Any? {
-    // Try plist first
-    do {
-        return try deserialize(data)
-    } catch {
-        // Try yaml as fallback
-        do {
-            return try readYaml(fromData: data)
-        } catch {
-            // Throw the original plist error if both fail
-            throw PlistError.readError(description: "Failed to parse as plist or yaml: \(error)")
-        }
-    }
+    return try readPlistOrYaml(data)
 }
 
 /// Attempt to read a PropertyList from a string
 /// Tries plist first, then yaml if that fails
 func readPlist(fromString string: String) throws -> Any? {
-    // Try plist first
-    do {
-        return try deserialize(string.data(using: String.Encoding.utf8))
-    } catch {
-        // Try yaml as fallback
-        do {
-            return try readYaml(fromString: string)
-        } catch {
-            // Throw the original plist error if both fail
-            throw PlistError.readError(description: "Failed to parse as plist or yaml: \(error)")
-        }
-    }
+    return try readPlistOrYaml(string.data(using: String.Encoding.utf8))
 }
 
 /// Attempt to convert a PropertyList object into a data representation
 func serialize(_ plist: Any) throws -> Data {
     do {
-        let plistData = try PropertyListSerialization.data(
+        return try PropertyListSerialization.data(
             fromPropertyList: plist,
             format: PropertyListSerialization.PropertyListFormat.xml,
             options: 0
         )
-        return plistData
     } catch {
         throw PlistError.writeError(description: "\(error)")
     }
