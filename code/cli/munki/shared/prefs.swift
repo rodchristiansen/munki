@@ -103,6 +103,7 @@ let CONFIG_KEY_NAMES = [
     "IgnoreSystemProxies",
     "InstallRequiresLogout",
     "InstallAppleSoftwareUpdates",
+    "InstallerTimeoutSeconds",
     "LocalOnlyManifest",
     "LogFile",
     "LoggingLevel",

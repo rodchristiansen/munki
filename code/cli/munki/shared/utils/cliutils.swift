@@ -51,6 +51,9 @@ import Foundation
     }
 #endif
 
+/// Exit code reported for a process stopped by AsyncProcessRunner.run(stoppingAfter:)
+let PROCESS_TIMED_OUT_EXIT_CODE = -98
+
 struct CLIResults {
     var exitcode: Int = 0
     var output: String = "" // process stdout
@@ -547,6 +550,86 @@ class AsyncProcessRunner {
         status.phase = .ended
         status.terminationStatus = task.terminationStatus
         results.exitcode = Int(task.terminationStatus)
+        delegate?.processUpdated()
+    }
+
+    /// Runs the process, and stops it if it is still running after `timeout` seconds.
+    /// A timeout of 0 or less means no timeout; that is the same as calling run().
+    ///
+    /// Unlike run(timeout:), this does not throw and does not return until the
+    /// process has ended: on timeout the process and anything left in its process
+    /// group are sent SIGTERM, then SIGKILL if they are still running `terminationGrace`
+    /// seconds later. results.timedOut is then true and results.exitcode is
+    /// PROCESS_TIMED_OUT_EXIT_CODE.
+    /// NOTE: as with run(timeout:), the timeout is _not_ an idle timeout;
+    /// it's the maximum time the process can run
+    func run(stoppingAfter timeout: Int, terminationGrace: Double = 10) async {
+        if timeout <= 0 {
+            await run()
+            return
+        }
+        do {
+            try task.run()
+        } catch {
+            // task didn't start
+            results.failureDetail.append("error running \(task.executableURL?.path ?? "")")
+            results.failureDetail.append(": \(error.localizedDescription)")
+            results.exitcode = -1
+            status.phase = .ended
+            delegate?.processUpdated()
+            return
+        }
+        status.phase = .started
+        delegate?.processUpdated()
+
+        let pid = task.processIdentifier
+        // signal the process group only if our process is its leader,
+        // so we can never signal our own group
+        let target = getpgid(pid) == pid ? -pid : pid
+        let checkOnly: Int32 = 0 // signal 0 only checks if there's anything to signal
+        let deadline = get_uptime() + Double(timeout)
+        while task.isRunning, get_uptime() < deadline {
+            // loop until process exits or we reach the deadline
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        if task.isRunning {
+            results.failureDetail.append("ERROR: \(task.executableURL?.path ?? "") timed out after \(timeout) seconds")
+            results.timedOut = true
+            kill(target, SIGTERM)
+            // wait for the process, and anything else we signaled, to exit
+            let killTime = get_uptime() + terminationGrace
+            while task.isRunning || kill(target, checkOnly) == 0, get_uptime() < killTime {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            kill(target, SIGKILL)
+            // a process in an uninterruptible wait might not exit; don't wait forever
+            let giveUpTime = get_uptime() + 5.0
+            while task.isRunning, get_uptime() < giveUpTime {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+        }
+
+        let timestamp = get_uptime()
+        while (task.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler != nil ||
+            (task.standardError as? Pipe)?.fileHandleForReading.readabilityHandler != nil
+        {
+            // wait no more than 1 second for stdout and stderr to close
+            if get_uptime() >= timestamp + Double(1.0) {
+                results.outputComplete = false
+                break
+            }
+            // loop until stdout and stderr pipes close
+            await Task.yield()
+        }
+
+        status.phase = .ended
+        if results.timedOut {
+            results.exitcode = PROCESS_TIMED_OUT_EXIT_CODE
+        } else {
+            status.terminationStatus = task.terminationStatus
+            results.exitcode = Int(task.terminationStatus)
+        }
         delegate?.processUpdated()
     }
 
