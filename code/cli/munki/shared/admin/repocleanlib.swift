@@ -263,8 +263,11 @@ class RepoCleaner {
                 let shouldPreferYaml = UserDefaults.standard.bool(forKey: "yaml")
                 pkginfo = try readData(data, preferYaml: shouldPreferYaml, filepath: pkginfoIdentifier) as? PlistDict ?? PlistDict()
                 pkginfoSize = data.count
+                // (an error here keeps us from deleting anything, as what
+                // this pkginfo refers to is unknown)
+                pkginfo = try expandPkginfoVariables(pkginfo)
             } catch {
-                errors.append("Unexpected error for \(pkginfoName): \(error.localizedDescription)")
+                errors.append("Unexpected error for \(pkginfoName): \(error is PkginfoVariableError ? String(describing: error) : error.localizedDescription)")
                 continue
             }
             guard let name = pkginfo["name"] as? String,
