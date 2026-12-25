@@ -22,6 +22,7 @@
 		C0A9B0012FE000010000A132 /* makecatalogsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A131 /* makecatalogsTests.swift */; };
 		C0A9B0012FE000010000A102 /* logoutwarnings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A101 /* logoutwarnings.swift */; };
 		C0A9B0012FE000010000A103 /* logoutwarnings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A101 /* logoutwarnings.swift */; };
+		C0A9B0012FE000010000A1B2 /* installerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A1B1 /* installerTests.swift */; };
 		C0A9B0012FE000010000A112 /* logoutwarningsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A9B0012FE000010000A111 /* logoutwarningsTests.swift */; };
 		09F71AB7CE8B63172BD55302 /* networkconditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033045629272F3646E39608C /* networkconditions.swift */; };
 		8972AAAED592738E565ED67B /* networkconditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033045629272F3646E39608C /* networkconditions.swift */; };
@@ -801,6 +802,7 @@
 		C0A9B0012FE000010000A151 /* repocleanlib.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = repocleanlib.swift; sourceTree = "<group>"; };
 		C0A9B0012FE000010000A131 /* makecatalogsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = makecatalogsTests.swift; sourceTree = "<group>"; };
 		C0A9B0012FE000010000A101 /* logoutwarnings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = logoutwarnings.swift; sourceTree = "<group>"; };
+		C0A9B0012FE000010000A1B1 /* installerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = installerTests.swift; sourceTree = "<group>"; };
 		C0A9B0012FE000010000A111 /* logoutwarningsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = logoutwarningsTests.swift; sourceTree = "<group>"; };
 		033045629272F3646E39608C /* networkconditions.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = networkconditions.swift; sourceTree = "<group>"; };
 		C0011CAB2C7A64F30004ED70 /* Predicates.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Predicates.m; sourceTree = "<group>"; };
@@ -1544,6 +1546,7 @@
 				C0A9B0012FE000010000A0F2 /* runwithtimeoutTests.swift */,
 				C0A9B0012FE000010000A161 /* repocleanTests.swift */,
 				C0A9B0012FE000010000A131 /* makecatalogsTests.swift */,
+				C0A9B0012FE000010000A1B1 /* installerTests.swift */,
 				C0A9B0012FE000010000A111 /* logoutwarningsTests.swift */,
 				C05ED2822FDB5CBB00AFA64D /* dictutilsTests.swift */,
 				C05198F630096AAB0037F084 /* dmgutilsTests.swift */,
@@ -2406,6 +2409,7 @@
 				C0A9B0012FE000010000A093 /* repoiconutilsTests.swift in Sources */,
 				C0A9B0012FE000010000A0B3 /* launchdutilsTests.swift in Sources */,
 				C0A9B0012FE000010000A0F3 /* runwithtimeoutTests.swift in Sources */,
+				C0A9B0012FE000010000A1B2 /* installerTests.swift in Sources */,
 				C0A9B0012FE000010000A112 /* logoutwarningsTests.swift in Sources */,
 				C0A9B0012FE000010000A162 /* repocleanTests.swift in Sources */,
 				C0A9B0012FE000010000A153 /* repocleanlib.swift in Sources */,

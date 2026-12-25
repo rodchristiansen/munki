@@ -448,13 +448,15 @@ func doRestart(shutdown: Bool = false) {
 ///    doAppleUpdates: Bool. If true, install Apple updates
 ///    onlyUnattended:  Bool. If true, only do unattended_(un)install items.
 ///    considerBlockingApps: Bool. If true, consider blocking applications
+///    onlyItems: [String]. If not empty, only do the items these names select
 ///
 /// Returns:
 ///    PostAction - one of .none, .logout, .restart, .shutdown
 func doInstallTasks(
     doAppleUpdates: Bool = false,
     onlyUnattended: Bool = false,
-    considerBlockingApps: Bool = true
+    considerBlockingApps: Bool = true,
+    onlyItems: [String] = []
 ) async -> PostAction {
     var munkiItemsRestartAction = PostAction.none
 
@@ -462,7 +464,8 @@ func doInstallTasks(
         // install Munki updates
         munkiItemsRestartAction = await doInstallsAndRemovals(
             onlyUnattended: onlyUnattended,
-            considerBlockingApps: considerBlockingApps
+            considerBlockingApps: considerBlockingApps,
+            onlyItems: onlyItems
         )
         if !onlyUnattended {
             if munkiUpdatesContainItemWithInstallerType("startosinstall") {

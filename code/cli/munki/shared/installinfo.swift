@@ -265,26 +265,32 @@ func savePendingUpdateTimes() {
     }
 }
 
-/// Prints info about available updates
-func displayUpdateInfo() {
+/// Prints info about available updates.
+/// If onlyInstalls and onlyRemovals are given, only the installs and removals
+/// with those names are printed. The report is still updated for all items.
+func displayUpdateInfo(onlyInstalls: Set<String>? = nil, onlyRemovals: Set<String>? = nil) {
     ///
     /// Displays logout/restart info for item if present and also updates our report
-    func displayAndRecordRestartInfo(_ item: PlistDict, isRemoval: Bool = false) {
+    func displayAndRecordRestartInfo(_ item: PlistDict, isRemoval: Bool = false, show: Bool = true) {
         let restartAction: String = if isRemoval, let restartActionForUninstall = item["RestartActionForUninstall"] as? String {
             restartActionForUninstall
         } else {
             item["RestartAction"] as? String ?? ""
         }
         if ["RequireRestart", "RecommendRestart"].contains(restartAction) {
-            display.info("       *Restart required")
+            if show {
+                display.info("       *Restart required")
+            }
             Report.shared.record(true, to: "RestartRequired")
         }
         if restartAction == "RequireLogout" {
-            display.info("       *Logout required")
+            if show {
+                display.info("       *Logout required")
+            }
             Report.shared.record(true, to: "LogoutRequired")
         }
         // Displays force install deadline if present
-        if let forceInstallAfterDate = item["force_install_after_date"] as? Date {
+        if show, let forceInstallAfterDate = item["force_install_after_date"] as? Date {
             // format string representation to not include timezone
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [
@@ -306,7 +312,11 @@ func displayUpdateInfo() {
         display.info("No changes to managed software are available.")
         return
     }
-    if !managedInstalls.isEmpty {
+    func isShown(_ item: PlistDict, _ names: Set<String>?) -> Bool {
+        guard let names else { return true }
+        return names.contains(item["name"] as? String ?? "")
+    }
+    if managedInstalls.contains(where: { isShown($0, onlyInstalls) }) {
         display.info("")
         display.info("The following items will be installed or upgraded:")
     }
@@ -314,23 +324,29 @@ func displayUpdateInfo() {
         if let installerItem = item["installer_item"] as? String,
            !installerItem.isEmpty
         {
-            let name = item["name"] as? String ?? "UNKNOWN"
-            let version = item["version_to_install"] as? String ?? "UNKNOWN"
-            display.info("    + \(name)-\(version)")
-            if let description = item["description"] as? String {
-                display.info("        \(description)")
+            let show = isShown(item, onlyInstalls)
+            if show {
+                let name = item["name"] as? String ?? "UNKNOWN"
+                let version = item["version_to_install"] as? String ?? "UNKNOWN"
+                display.info("    + \(name)-\(version)")
+                if let description = item["description"] as? String {
+                    display.info("        \(description)")
+                }
             }
-            displayAndRecordRestartInfo(item)
+            displayAndRecordRestartInfo(item, show: show)
         }
     }
-    if !removals.isEmpty {
+    if removals.contains(where: { isShown($0, onlyRemovals) }) {
         display.info("The following items will be removed:")
     }
     for item in removals {
         if let installed = item["installed"] as? Bool, installed {
-            let name = item["name"] as? String ?? "UNKNOWN"
-            display.info("    - \(name)")
-            displayAndRecordRestartInfo(item, isRemoval: true)
+            let show = isShown(item, onlyRemovals)
+            if show {
+                let name = item["name"] as? String ?? "UNKNOWN"
+                display.info("    - \(name)")
+            }
+            displayAndRecordRestartInfo(item, isRemoval: true, show: show)
         }
     }
 }
