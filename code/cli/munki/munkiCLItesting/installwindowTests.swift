@@ -54,9 +54,47 @@ struct InstallWindowTests {
         #expect(InstallWindow(["start": "nope", "end": "06:00"]) == nil)
         #expect(InstallWindow(["start": "04:00", "end": "04:00"]) == nil)
         #expect(InstallWindow(["start": "04:00", "end": "06:00", "weekdays": ["Funday"]]) == nil)
+        #expect(InstallWindow(["start": "04:00", "end": "06:00", "weekdays": "Sat"] as PlistDict) == nil)
+        #expect(InstallWindow(["start": "04:00", "end": "06:00", "weekdays": [6, 7]] as PlistDict) == nil)
         let decision = installWindowDecision(for: item(start: "bad", end: "06:00"), now: date(14, 12), calendar: calendar)
-        #expect(decision == .noWindow)
+        #expect(decision == .invalidWindow)
         #expect(decision.allowsInstall)
+    }
+
+    /// A start of 24:00 means midnight; it must not make a window that never opens
+    @Test func startOfTwentyFourHundredIsMidnight() {
+        let window = InstallWindow(["start": "24:00", "end": "05:00"])!
+        #expect(window == InstallWindow(start: 0, end: 300))
+        #expect(window.contains(date(15, 0, 0), calendar: calendar))
+        #expect(window.contains(date(15, 4, 59), calendar: calendar))
+        #expect(!window.contains(date(15, 5), calendar: calendar))
+        // 24:00 to 00:00 is empty, the same as a start equal to the end
+        #expect(InstallWindow(["start": "24:00", "end": "00:00"]) == nil)
+        #expect(InstallWindow(["start": "24:00", "end": "24:00"]) == nil)
+    }
+
+    /// An end of 24:00 or 00:00 closes the window at midnight
+    @Test func windowCanEndAtMidnight() {
+        for end in ["24:00", "00:00"] {
+            let window = InstallWindow(["start": "22:00", "end": end, "weekdays": ["Mon"]])!
+            #expect(window.contains(date(14, 23, 59), calendar: calendar)) // Monday
+            #expect(!window.contains(date(15, 0, 0), calendar: calendar)) // Tuesday
+            #expect(!window.contains(date(14, 21, 59), calendar: calendar))
+        }
+        let allDay = InstallWindow(["start": "00:00", "end": "24:00"])!
+        #expect(allDay.contains(date(14, 0, 0), calendar: calendar))
+        #expect(allDay.contains(date(14, 23, 59), calendar: calendar))
+    }
+
+    /// The window follows the wall clock across a daylight saving change
+    @Test func followsLocalTimeAcrossDaylightSavingChange() {
+        let window = InstallWindow(["start": "01:00", "end": "04:00"])!
+        // 2026-03-08 in Los Angeles: 02:00 to 03:00 does not exist
+        let springForward = calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 3, minute: 30))!
+        #expect(window.contains(springForward, calendar: calendar))
+        #expect(!window.contains(springForward.addingTimeInterval(3600), calendar: calendar)) // 04:30
+        #expect(window.contains(springForward.addingTimeInterval(-3600), calendar: calendar)) // 01:30
+        #expect(!window.contains(springForward.addingTimeInterval(-7200), calendar: calendar)) // 00:30
     }
 
     @Test func sameDayWindowStartInclusiveEndExclusive() {

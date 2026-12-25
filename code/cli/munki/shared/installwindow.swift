@@ -36,6 +36,7 @@ import Foundation
 ///     </dict>
 ///
 /// `start` is inclusive and `end` is exclusive, both in the machine's local time.
+/// `24:00` is accepted for either; as a `start` it is the same as `00:00`.
 /// A `start` later than `end` is an overnight window. For the after-midnight part
 /// of an overnight window, `weekdays` is matched against the day the window
 /// opened, so `22:00`-`05:00` on `Sat` covers Saturday 22:00 to Sunday 05:00.
@@ -68,14 +69,22 @@ struct InstallWindow: Equatable {
         guard let dict = value as? PlistDict,
               let startString = dict["start"] as? String,
               let endString = dict["end"] as? String,
-              let start = InstallWindow.minutes(from: startString),
-              let end = InstallWindow.minutes(from: endString),
-              start != end
+              let startMinutes = InstallWindow.minutes(from: startString),
+              let end = InstallWindow.minutes(from: endString)
         else {
             return nil
         }
+        // a start of 24:00 is midnight; left as 1440 it could never be reached
+        let start = startMinutes % (24 * 60)
+        if start == end {
+            return nil
+        }
         var weekdays = Set<Int>()
-        if let names = dict["weekdays"] as? [String] {
+        if let weekdaysValue = dict["weekdays"] {
+            guard let names = weekdaysValue as? [String] else {
+                // weekdays were given but are not an array of strings: fail open
+                return nil
+            }
             for name in names {
                 if let day = InstallWindow.weekdayNames[String(name.lowercased().prefix(3))] {
                     weekdays.insert(day)
@@ -136,8 +145,10 @@ struct InstallWindow: Equatable {
 /// Why an item may or may not be installed right now, as far as its
 /// install window is concerned.
 enum InstallWindowDecision: Equatable {
-    /// the item has no (valid) install_window
+    /// the item has no install_window
     case noWindow
+    /// the item has an install_window that could not be read; it is ignored
+    case invalidWindow
     /// the current time is inside the item's window
     case insideWindow
     /// outside the window, but force_install_after_date has passed
@@ -162,8 +173,11 @@ func installWindowDecision(
     calendar: Calendar = Calendar.current,
     forceInstallAfterDate: Date? = nil
 ) -> InstallWindowDecision {
-    guard let window = InstallWindow(item["install_window"]) else {
+    guard let value = item["install_window"] else {
         return .noWindow
+    }
+    guard let window = InstallWindow(value) else {
+        return .invalidWindow
     }
     if window.contains(now, calendar: calendar) {
         return .insideWindow

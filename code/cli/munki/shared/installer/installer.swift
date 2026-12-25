@@ -325,6 +325,8 @@ func installWithInstallInfo(
                 continue
             case .deadlinePassed:
                 display.info("Installing \(itemName) outside its install window because force_install_after_date has passed.")
+            case .invalidWindow:
+                display.warning("Ignoring the install_window for \(itemName) because it is not valid.")
             case .noWindow, .insideWindow:
                 break
             }
