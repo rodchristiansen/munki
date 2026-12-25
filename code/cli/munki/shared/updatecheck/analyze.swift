@@ -393,11 +393,16 @@ func processInstall(
 
         // An item that wants to install again right after it installed is
         // looping; the loop guard pauses it and records why it keeps coming
-        // back. OnDemand items are meant to install every time they are
-        // requested, so they are never held.
+        // back. OnDemand and recurring items install repeatedly by design, so
+        // they are never held.
         let loopGuard = LoopGuard.shared
         if !loopGuard.disabled {
-            if !(pkginfo["OnDemand"] as? Bool ?? false) {
+            if LoopGuard.isExempt(pkginfo) {
+                // a pause from before the item was marked no longer applies
+                if loopGuard.noteConverged(name: name) {
+                    display.info("Loop suppression for \(name) cleared: \(name) is exempt from the install-loop guard")
+                }
+            } else {
                 let fingerprint = LoopGuard.catalogFingerprint(for: pkginfo)
                 let restart = loopGuard.shouldDeferForRestart(name: name, catalogFingerprint: fingerprint)
                 if restart.defer {
@@ -593,6 +598,7 @@ func processInstall(
             "PayloadIdentifier",
             "icon_hash",
             "OnDemand",
+            "recurring",
             "precache",
             "display_name_staged", // used w/ stage_os_installer
             "description_staged",

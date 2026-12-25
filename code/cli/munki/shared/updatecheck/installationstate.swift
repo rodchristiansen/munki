@@ -565,8 +565,8 @@ extension LoopGuard {
     /// restarts, any other is paused for the re-probe window with the reason
     /// on record.
     func noteInstall(item: PlistDict, name: String, version: String, success: Bool) async {
-        // OnDemand items are meant to install every time they are requested
-        if disabled || isBootstrap || item["OnDemand"] as? Bool ?? false {
+        // OnDemand and recurring items install repeatedly by design
+        if disabled || isBootstrap || LoopGuard.isExempt(item) {
             return
         }
         let fingerprint = item["loop_catalog_fingerprint"] as? String

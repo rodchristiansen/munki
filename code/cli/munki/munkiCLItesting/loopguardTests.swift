@@ -765,6 +765,68 @@ final class LoopGuardTests {
         #expect(g.suppressedReport().map(\.packageName) == ["Foo"])
     }
 
+    // MARK: recurring items
+
+    @Test func onlyOnDemandAndRecurringItemsAreExempt() {
+        #expect(LoopGuard.isExempt([:]) == false)
+        #expect(LoopGuard.isExempt(["name": "Foo", "version": "1.0"]) == false)
+        #expect(LoopGuard.isExempt(["recurring": true]))
+        #expect(LoopGuard.isExempt(["OnDemand": true]))
+        #expect(LoopGuard.isExempt(["OnDemand": true, "recurring": true]))
+        #expect(LoopGuard.isExempt(["OnDemand": false, "recurring": true]))
+        #expect(LoopGuard.isExempt(["OnDemand": false, "recurring": false]) == false)
+        // the value must be a boolean; anything else is not a request
+        #expect(LoopGuard.isExempt(["recurring": "true"]) == false)
+        #expect(LoopGuard.isExempt(["recurring": "daily"]) == false)
+        #expect(LoopGuard.isExempt(["recurring": ["interval": 24]]) == false)
+        // the key is spelled exactly "recurring"
+        #expect(LoopGuard.isExempt(["Recurring": true]) == false)
+    }
+
+    @Test func recurringSurvivesAPlistRoundTrip() throws {
+        let data = try plistToData(["name": "Foo", "recurring": true] as PlistDict)
+        let pkginfo = try #require(try readPlist(fromData: data) as? PlistDict)
+        #expect(LoopGuard.isExempt(pkginfo))
+        #expect(LoopGuard.isExempt(LoopGuard.checkInfo(for: pkginfo)))
+    }
+
+    @Test func recurringInstallsAreNeverCountedOrPaused() async {
+        let root = makeTempRoot()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let g = makeGuard(root)
+        // the check that follows the install still asks for another one
+        let item = installInfoItem(name: "Foo", checkPath: "\(root)/never-installed", extra: ["recurring": true])
+        for i in 0 ..< 9 {
+            g.setCurrentSession(id: "run-\(i)")
+            await g.noteInstall(item: item, name: "Foo", version: "1.1", success: true)
+            clock(g).now = clock(g).now.addingTimeInterval(3600)
+        }
+        #expect(g.packageState(name: "Foo") == nil)
+        #expect(g.suppressedReport().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: "\(root)/reports/state.json"))
+        // the same item without the key is paused after its first install
+        var unmarked = item
+        unmarked["recurring"] = false
+        await g.noteInstall(item: unmarked, name: "Foo", version: "1.1", success: true)
+        #expect(g.suppressedReport().map(\.packageName) == ["Foo"])
+    }
+
+    @Test func recurringLeavesTheStatusCheckAlone() async {
+        // unlike OnDemand, a recurring item is installed when its checks say so
+        let done: PlistDict = ["name": "Foo", "version": "1.0", "recurring": true, "installcheck_script": "#!/bin/sh\nexit 1\n"]
+        #expect(await installedState(done) == .thisVersionInstalled)
+        #expect(await someVersionInstalled(done))
+        let due: PlistDict = ["name": "Foo", "version": "1.0", "recurring": true, "installcheck_script": "#!/bin/sh\nexit 0\n"]
+        let status = await installStatus(due)
+        #expect(status.needsAction)
+        #expect(status.reasonCode == StatusReasonCode.installcheckNeeded)
+        // and with nothing to test it is assumed installed, as any item is
+        #expect(await installedState(["name": "Foo", "version": "1.0", "recurring": true]) == .thisVersionInstalled)
+        // OnDemand still wins when both are set
+        let both = await installStatus(["name": "Foo", "version": "1.0", "recurring": true, "OnDemand": true])
+        #expect(both.reasonCode == StatusReasonCode.onDemand)
+    }
+
     @Test func disabledOrBootstrappingGuardRecordsNoInstalls() async {
         let root = makeTempRoot()
         defer { try? FileManager.default.removeItem(atPath: root) }
