@@ -220,7 +220,7 @@ func installItem(_ item: PlistDict) async -> (Int, Bool) {
     }
 
     if item["preinstall_script"] is String {
-        let retcode = await runEmbeddedScript(name: "preinstall_script", pkginfo: item)
+        let retcode = await runEmbeddedScript(name: "preinstall_script", pkginfo: item, flagsWarnings: true)
         if retcode != 0 {
             // if preinstall_script fails, do not proceed
             return (retcode, false)
@@ -261,7 +261,7 @@ func installItem(_ item: PlistDict) async -> (Int, Bool) {
 
     // if install succeeded, look for a postinstall_script to run
     if retcode == 0, item["postinstall_script"] is String {
-        let scriptexit = await runEmbeddedScript(name: "postinstall_script", pkginfo: item)
+        let scriptexit = await runEmbeddedScript(name: "postinstall_script", pkginfo: item, flagsWarnings: true)
         if scriptexit != 0 {
             // we won't consider postinstall script failures as fatal
             // since the item has been installed via package/disk image
@@ -484,7 +484,7 @@ func uninstallItem(_ item: PlistDict) async -> (Int, Bool) {
 
     // run preuninstall_script if it exists
     if item["preuninstall_script"] is String {
-        let retcode = await runEmbeddedScript(name: "preuninstall_script", pkginfo: item)
+        let retcode = await runEmbeddedScript(name: "preuninstall_script", pkginfo: item, flagsWarnings: true)
         if retcode != 0 {
             // if preuninstall_script fails, do not proceed
             return (retcode, false)
@@ -547,11 +547,11 @@ func uninstallItem(_ item: PlistDict) async -> (Int, Bool) {
             return (-99, false)
         }
     case "uninstall_script":
-        retcode = await runEmbeddedScript(name: "uninstall_script", pkginfo: item)
+        retcode = await runEmbeddedScript(name: "uninstall_script", pkginfo: item, flagsWarnings: true)
     default:
         if pathExists(uninstallMethod) {
             // it's a script or program to uninstall
-            retcode = await runScript(uninstallMethod, itemName: itemName, scriptName: "uninstall script")
+            retcode = await runScript(uninstallMethod, itemName: itemName, scriptName: "uninstall script", flagsWarnings: true)
         } else if ["remove_app", "remove_profile"].contains(uninstallMethod) || uninstallMethod.hasPrefix("Adobe") {
             display.error("'\(uninstallMethod)' is no longer a supported uninstall method")
             return (-99, false)
@@ -563,7 +563,7 @@ func uninstallItem(_ item: PlistDict) async -> (Int, Bool) {
 
     // run postuninstall_script if present and main uninstall_method was successful
     if retcode == 0, item["postuninstall_script"] is String {
-        let result = await runEmbeddedScript(name: "postuninstall_script", pkginfo: item)
+        let result = await runEmbeddedScript(name: "postuninstall_script", pkginfo: item, flagsWarnings: true)
         if result != 0 {
             // we won't consider postuninstall script failures as fatal
             // since the item has been uninstalled

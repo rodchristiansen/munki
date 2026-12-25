@@ -41,6 +41,12 @@ func createExecutableFile(
 ///     MUNKI-WARNING: Could not migrate the old settings
 let SCRIPT_WARNING_MARKER = "MUNKI-WARNING:"
 
+/// The most warnings a single run of a script can flag. Any further marker
+/// lines are shown and logged as ordinary output, and counted in one final
+/// warning, so a script that prints the marker in a loop can't flood the
+/// warnings log and the report.
+let MAX_SCRIPT_WARNINGS = 20
+
 /// If the line (ignoring leading and trailing whitespace) starts with
 /// SCRIPT_WARNING_MARKER, returns the text that follows the marker.
 /// Returns nil for any other line, and for a marker with no text.
@@ -64,11 +70,18 @@ class ScriptRunner: AsyncProcessRunner {
     var warningLabel: String?
     /// The text of each warning the script has flagged so far
     private(set) var warnings = [String]()
+    /// The number of warning lines seen after MAX_SCRIPT_WARNINGS warnings
+    /// had been raised
+    private(set) var unraisedWarningCount = 0
 
     /// If the line is a warning line, and we are handling those, raises
     /// the warning and returns true
     private func raisedWarning(fromLine line: String) -> Bool {
         guard let warningLabel, let text = scriptWarningText(fromLine: line) else {
+            return false
+        }
+        if warnings.count >= MAX_SCRIPT_WARNINGS {
+            unraisedWarningCount += 1
             return false
         }
         warnings.append(text)
@@ -78,10 +91,16 @@ class ScriptRunner: AsyncProcessRunner {
 
     /// Call after the script has exited. Output that did not end with a
     /// newline is still held as a partial line; if it is a warning line,
-    /// raise the warning.
+    /// raise the warning. Also reports any warning lines that were over
+    /// the limit.
     func processRemainingOutput() {
         _ = raisedWarning(fromLine: remainingOutput)
         remainingOutput = ""
+        if let warningLabel, unraisedWarningCount > 0 {
+            display.warning(
+                "\(warningLabel): \(unraisedWarningCount) more \(SCRIPT_WARNING_MARKER) lines were not raised as warnings")
+            unraisedWarningCount = 0
+        }
     }
 
     func linesAndRemainderOf(_ str: String) -> ([String], String) {
@@ -90,7 +109,7 @@ class ScriptRunner: AsyncProcessRunner {
             whereSeparator: \.isNewline
         ).map(String.init)
         var remainder = ""
-        if lines.count > 0, !str.hasSuffix("\n") {
+        if lines.count > 0, !str.hasSuffix("\n"), !str.hasSuffix("\r\n") {
             // last line of string did not end with a newline; might be a partial
             remainder = lines.last ?? ""
             lines.removeLast()
@@ -118,7 +137,12 @@ class ScriptRunner: AsyncProcessRunner {
 }
 
 /// Runs a script, Returns return code.
-func runScript(_ path: String, itemName: String, scriptName: String, suppressError: Bool = false) async -> Int {
+/// If flagsWarnings is true, stdout lines that start with
+/// SCRIPT_WARNING_MARKER are raised as warnings. Leave it false for scripts
+/// that run on every update check (installcheck_script and
+/// uninstallcheck_script), since a warning from one of those would be
+/// repeated at every check.
+func runScript(_ path: String, itemName: String, scriptName: String, suppressError: Bool = false, flagsWarnings: Bool = false) async -> Int {
     if suppressError {
         display.detail("Running \(scriptName) for \(itemName)")
     } else {
@@ -130,11 +154,7 @@ func runScript(_ path: String, itemName: String, scriptName: String, suppressErr
     }
 
     let proc = ScriptRunner(path)
-    if !suppressError {
-        // Scripts whose errors are suppressed are the installcheck and
-        // uninstallcheck scripts. Those run on every update check, so a
-        // warning from one would be repeated at every check; their output
-        // is left alone.
+    if flagsWarnings {
         proc.warningLabel = "\(scriptName) for \(itemName)"
     }
     await proc.run()
@@ -205,7 +225,7 @@ func runScriptAndReturnResults(_ path: String, itemName: String, scriptName: Str
 
 /// Runs a script embedded in the pkginfo.
 /// Returns the result code.
-func runEmbeddedScript(name: String, pkginfo: PlistDict, suppressError: Bool = false) async -> Int {
+func runEmbeddedScript(name: String, pkginfo: PlistDict, suppressError: Bool = false, flagsWarnings: Bool = false) async -> Int {
     // get the script text
     let itemName = pkginfo["name"] as? String ?? "<unknown>"
     guard let scriptText = pkginfo[name] as? String else {
@@ -220,7 +240,7 @@ func runEmbeddedScript(name: String, pkginfo: PlistDict, suppressError: Bool = f
     }
     let scriptPath = (tempdir as NSString).appendingPathComponent(name)
     if createExecutableFile(atPath: scriptPath, withStringContents: scriptText) {
-        return await runScript(scriptPath, itemName: itemName, scriptName: name, suppressError: suppressError)
+        return await runScript(scriptPath, itemName: itemName, scriptName: name, suppressError: suppressError, flagsWarnings: flagsWarnings)
     } else {
         display.error("Failed to create executable file for \(name)")
         return -1

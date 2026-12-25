@@ -261,7 +261,113 @@ struct scriptRunnerWarningTests {
     }
 }
 
+/// These feed output to a ScriptRunner directly, the way the pipe handler
+/// does, so the chunk boundaries are known
+struct scriptRunnerOutputChunkTests {
+    private func runner() -> ScriptRunner {
+        let proc = ScriptRunner("/usr/bin/true")
+        proc.warningLabel = "postinstall_script for Foo"
+        return proc
+    }
+
+    @Test func markerSplitAcrossChunksIsOneWarning() {
+        let proc = runner()
+        proc.processOutput("before\nMUNKI-WAR")
+        proc.processOutput("NING: split ")
+        proc.processOutput("warning\nafter\n")
+        proc.processRemainingOutput()
+        #expect(proc.warnings == ["split warning"])
+    }
+
+    @Test func markerInTheMiddleOfASplitLineIsNotAWarning() {
+        let proc = runner()
+        proc.processOutput("note ")
+        proc.processOutput("MUNKI-WARNING: not at the line start\n")
+        proc.processRemainingOutput()
+        #expect(proc.warnings.isEmpty)
+    }
+
+    @Test func crlfLineEndingsAreHandled() {
+        let proc = runner()
+        proc.processOutput("MUNKI-WARNING: first\r\n")
+        proc.processOutput("some output\r\nMUNKI-WARNING: second\r\n")
+        proc.processOutput("MUNKI-WARNING: third\r\n")
+        proc.processRemainingOutput()
+        #expect(proc.warnings == ["first", "second", "third"])
+    }
+
+    @Test func chunkEndingInCRLFLeavesNoRemainder() {
+        let proc = runner()
+        let (lines, remainder) = proc.linesAndRemainderOf("one\r\ntwo\r\n")
+        #expect(lines == ["one", "two"])
+        #expect(remainder.isEmpty)
+    }
+
+    @Test func veryLongWarningLineIsKeptWhole() {
+        let proc = runner()
+        let text = String(repeating: "x", count: 100_000)
+        proc.processOutput("MUNKI-WARNING: " + String(text.prefix(60000)))
+        proc.processOutput(String(text.dropFirst(60000)) + "\n")
+        proc.processRemainingOutput()
+        #expect(proc.warnings == [text])
+    }
+
+    @Test func warningsOverTheLimitAreCountedNotRaised() {
+        let proc = runner()
+        let lineCount = MAX_SCRIPT_WARNINGS + 5000
+        let output = (1 ... lineCount).map { "MUNKI-WARNING: warning \($0)\n" }.joined()
+        proc.processOutput(output)
+        #expect(proc.warnings.count == MAX_SCRIPT_WARNINGS)
+        #expect(proc.warnings.first == "warning 1")
+        #expect(proc.warnings.last == "warning \(MAX_SCRIPT_WARNINGS)")
+        #expect(proc.unraisedWarningCount == 5000)
+        // the lines are still all in the captured output
+        #expect(proc.results.output == output)
+    }
+
+    @Test func noWarningsWithoutLabel() {
+        let proc = ScriptRunner("/usr/bin/true")
+        proc.processOutput("MUNKI-WARNING: a warning\nMUNKI-WARNING: another")
+        proc.processRemainingOutput()
+        #expect(proc.warnings.isEmpty)
+        #expect(proc.unraisedWarningCount == 0)
+    }
+}
+
 struct runScriptWarningTests {
+    /// Runs a script that flags a warning with the given text, and returns
+    /// whether that warning was added to the report
+    private func warningIsReported(
+        text: String, suppressError: Bool = false, flagsWarnings: Bool
+    ) async throws -> Bool {
+        let filePath = try #require(tempFile(), "Can't get a temp file path")
+        let success = createExecutableFile(
+            atPath: filePath,
+            withStringContents: """
+            #!/bin/sh
+            /bin/echo "MUNKI-WARNING: \(text)"
+            """
+        )
+        try #require(success, "Expected to create a file at \(filePath)")
+        _ = await runScript(
+            filePath, itemName: "Foo", scriptName: "Bar",
+            suppressError: suppressError, flagsWarnings: flagsWarnings
+        )
+        let warnings = Report.shared.retrieve(key: "Warnings") as? [String] ?? []
+        return warnings.contains("WARNING: Bar for Foo: \(text)")
+    }
+
+    @Test func warningIsRaisedWhenAskedFor() async throws {
+        #expect(try await warningIsReported(text: "opted in 7c1f", flagsWarnings: true))
+    }
+
+    @Test func warningIsNotRaisedByDefault() async throws {
+        #expect(try await !warningIsReported(text: "not opted in 2b9e", flagsWarnings: false))
+        #expect(try await !warningIsReported(
+            text: "check script 5d40", suppressError: true, flagsWarnings: false
+        ))
+    }
+
     @Test func exitCodesAreUnchangedByWarnings() async throws {
         for (status, suppressError) in [(0, false), (3, false), (0, true), (1, true)] {
             let filePath = try #require(tempFile(), "Can't get a temp file path")
@@ -276,7 +382,7 @@ struct runScriptWarningTests {
             try #require(success, "Expected to create a file at \(filePath)")
             let exitCode = await runScript(
                 filePath, itemName: "Foo", scriptName: "Bar",
-                suppressError: suppressError
+                suppressError: suppressError, flagsWarnings: !suppressError
             )
             #expect(exitCode == status)
         }
